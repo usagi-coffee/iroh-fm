@@ -248,7 +248,10 @@
   </div>
 
   <div class="bg-crust tablet-xl:bg-crust/35 tablet-xl:backdrop-blur-xs absolute inset-0"></div>
-  <section class="tablet-xl:p-8 absolute inset-0 z-10 grid place-items-center overflow-y-auto p-4">
+  <section
+    data-tauri-drag-region
+    class="tablet-xl:p-8 absolute inset-0 z-10 grid place-items-center overflow-y-auto p-4"
+  >
     <form
       onsubmit={(event) => {
         event.preventDefault();
@@ -262,7 +265,7 @@
 
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center">
-              <h1 class="text-text text-base font-semibold">iroh.fm</h1>
+              <h1 data-tauri-drag-region class="text-text text-base font-semibold">iroh.fm</h1>
               <a
                 href={commitUrl}
                 target="_blank"

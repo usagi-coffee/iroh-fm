@@ -46,6 +46,7 @@ export default defineConfig({
         "web/player.spec.js",
         "web/lyric-export.spec.js",
         "desktop/cache.spec.js",
+        "desktop/titlebar.spec.js",
       ],
       use: {
         ...browser,

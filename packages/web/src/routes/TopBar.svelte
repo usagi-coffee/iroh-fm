@@ -185,7 +185,7 @@
 </script>
 
 <header
-  data-tauri-drag-region={desktop ? "" : undefined}
+  data-tauri-drag-region={desktop ? "deep" : undefined}
   class="border-surface0 bg-crust text-2xs flex h-9 min-w-0 items-center border-b"
 >
   {const path = $derived(page.url.pathname.replace(/\/$/, ""))}
@@ -200,6 +200,7 @@
   )}
   <nav
     {@attach playlistNav(path)}
+    data-tauri-drag-region={desktop ? "" : undefined}
     class="flex h-full min-w-0 flex-1 scrollbar-none items-stretch overflow-x-auto overscroll-x-contain"
     aria-label="Library"
   >
@@ -273,9 +274,7 @@
   </nav>
   <div
     data-tauri-drag-region={desktop ? "" : undefined}
-    ondblclick={() => desktop && windowCommand("toggleMaximize")}
-    role="presentation"
-    class="h-full min-w-2 shrink-0"
+    class="h-full shrink-0 {desktop ? 'w-12' : 'w-2'}"
   ></div>
   <div class="flex h-full min-w-0 items-center">
     <div
