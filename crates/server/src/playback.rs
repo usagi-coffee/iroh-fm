@@ -4,28 +4,83 @@ use std::sync::{Arc, RwLock, mpsc};
 use std::time::Duration;
 
 use protocol::{RemotePlaybackCommand as Command, RemotePlaybackState, TrackId};
-use rodio::{Decoder, DeviceSinkBuilder, Player, Source, mixer::Mixer};
+use rodio::{
+    Decoder, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Source,
+    cpal::{self, traits::HostTrait},
+    mixer::Mixer,
+};
 
-use crate::{Error, LibraryIndex, Result};
+use crate::{Error, LibraryIndex, RemoteOutput, Result};
 
 type Request = (Command, mpsc::SyncSender<Result<RemotePlaybackState>>);
+
+impl RemoteOutput {
+    fn open(&self) -> Result<MixerDeviceSink> {
+        let (sink, name) = match self {
+            Self::Default => (DeviceSinkBuilder::open_default_sink(), "default"),
+            Self::Named(name) => {
+                let device = named_output(name)?;
+                // Try alternate stream formats on this device only, never another output.
+                let sink = DeviceSinkBuilder::from_device(device)
+                    .and_then(|builder| builder.open_sink_or_fallback());
+                (sink, name.as_str())
+            }
+        };
+        sink.map_err(|error| {
+            Error::InvalidRequest(format!(
+                "Could not open server audio output {name:?}: {error}"
+            ))
+        })
+    }
+}
+
+fn named_output(name: &str) -> Result<cpal::Device> {
+    let devices = cpal::default_host().devices().map_err(|error| {
+        Error::InvalidRequest(format!("Could not enumerate server audio outputs: {error}"))
+    })?;
+    let mut matched = None;
+    let mut ambiguous = false;
+    for device in devices {
+        // The native ID (e.g. an ALSA PCM name) disambiguates identical display names.
+        let by_id = device
+            .id()
+            .is_ok_and(|id| id.1 == name || id.to_string() == name);
+        if !by_id && !device.description().is_ok_and(|desc| desc.name() == name) {
+            continue;
+        }
+        // Checking stream configurations can open a device; only probe matching candidates.
+        if !device.supports_output() {
+            continue;
+        }
+        if by_id {
+            return Ok(device);
+        }
+        ambiguous |= matched.replace(device).is_some();
+    }
+    if ambiguous {
+        return Err(Error::InvalidRequest(format!(
+            "Several server audio outputs are named {name:?}; use the device ID instead"
+        )));
+    }
+    matched.ok_or_else(|| Error::InvalidRequest(format!("Server audio output {name:?} not found")))
+}
 
 /// All peers control the same queue and device. The audio thread owns both and
 /// advances the queue even when no controller is connected.
 pub(crate) struct RemotePlayer(mpsc::SyncSender<Request>);
 
 impl RemotePlayer {
-    pub(crate) fn new(root: PathBuf, library: Arc<RwLock<LibraryIndex>>) -> Result<Self> {
+    pub(crate) fn new(
+        root: PathBuf,
+        library: Arc<RwLock<LibraryIndex>>,
+        output: RemoteOutput,
+    ) -> Result<Self> {
         let (send, receive) = mpsc::sync_channel(32);
         std::thread::Builder::new()
             .name("server-playback".into())
             .spawn(move || {
                 let mut playback = Playback::new(root, library, || {
-                    let device = DeviceSinkBuilder::open_default_sink().map_err(|error| {
-                        Error::InvalidRequest(format!(
-                            "Could not open server audio output: {error}"
-                        ))
-                    })?;
+                    let device = output.open()?;
                     Ok((device.mixer().clone(), device))
                 });
                 playback.run(receive);

@@ -38,19 +38,17 @@ impl Drop for MusicDir {
     }
 }
 
-async fn start_server(
-    music: &MusicDir,
-    port: u16,
-    relay: &str,
-    remote: bool,
-) -> (Child, EndpointTicket) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_iroh-fm"))
+fn server_command(music: &MusicDir, relay: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_iroh-fm"));
+    command
         .arg("--music-dir")
         .arg(&music.0)
-        // A fixed test identity lets the original ticket survive a restart.
-        .args(["--secret", &"07".repeat(32)])
-        .args(["--port", &port.to_string(), "--relay", relay])
-        .args(remote.then_some("--remote"))
+        .args(["--relay", relay]);
+    command
+}
+
+async fn start_server(command: &mut Command) -> (Child, EndpointTicket) {
+    let mut child = command
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
@@ -132,7 +130,13 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
     let port = reservation.local_addr().unwrap().port();
     drop(reservation);
 
-    let (mut server, ticket) = start_server(&music, port, &relay_url, false).await;
+    // Keep the identity and port so the original ticket survives a restart.
+    let command = || {
+        let mut command = server_command(&music, &relay_url);
+        command.args(["--secret", &"07".repeat(32), "--port", &port.to_string()]);
+        command
+    };
+    let (mut server, ticket) = start_server(&mut command()).await;
     let address = ticket.endpoint_addr();
     assert!(
         address.ip_addrs().next().is_some(),
@@ -157,7 +161,7 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
     server.wait().await.unwrap();
 
     // The ticket stays valid when the operator restarts with a different output policy.
-    let (mut restarted, new_ticket) = start_server(&music, port, &relay_url, true).await;
+    let (mut restarted, new_ticket) = start_server(command().arg("--remote")).await;
     assert_eq!(new_ticket.endpoint_addr().id, address.id);
     check_direct_rpc(&client, direct_address, true).await;
     client.close().await;
@@ -196,4 +200,95 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
         restarted.kill().await.unwrap();
         restarted.wait().await.unwrap();
     }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn named_server_output_uses_only_the_chosen_pcm() {
+    let music = MusicDir::new();
+    // A one-frame, 8 kHz, mono PCM WAV is enough to open the server's output.
+    std::fs::write(music.0.join("tone.wav"), b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\x40").unwrap();
+    let captured = music.0.join("output.raw");
+    let config = music.0.join("alsa.conf");
+    // Only the child sees these outputs. The default discards samples; the
+    // named output writes them to a file instead of any physical speakers.
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+        <confdir:alsa.conf>
+        pcm.!default {{ type null }}
+        pcm.iroh_test_left {{ type null hint {{ show on description "Twin Speakers" }} }}
+        pcm.iroh_test_right {{ type null hint {{ show on description "Twin Speakers" }} }}
+        pcm.iroh_test_output {{
+            type file
+            slave.pcm "null"
+            file "{}"
+            format "raw"
+            hint {{ show on description "Studio Speakers" }}
+        }}
+    "#,
+            captured.display()
+        ),
+    )
+    .unwrap();
+
+    let client = Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .bind()
+        .await
+        .unwrap();
+    for (name, expected_error) in [
+        ("Studio Speakers", None),
+        ("iroh_test_output", None),
+        ("alsa:iroh_test_output", None),
+        ("Missing Speakers", Some("not found")),
+        ("Twin Speakers", Some("use the device ID")),
+    ] {
+        let (mut server, ticket) = start_server(
+            server_command(&music, "https://127.0.0.1:9")
+                .args(["--remote-output", name])
+                .env("ALSA_CONFIG_PATH", &config),
+        )
+        .await;
+        timeout(Duration::from_secs(10), async {
+            let conn = client
+                .connect(ticket.endpoint_addr().clone(), IROH_ALPN)
+                .await
+                .unwrap();
+            let BackendResponse::Tracks(tracks) = rpc(&conn, BackendRequest::ListTracks).await
+            else {
+                panic!("expected tracks")
+            };
+            let play = RemotePlaybackCommand::Play {
+                queue: vec![tracks[0].id.clone()],
+                index: 0,
+                position: 0.0,
+                paused: false,
+                if_idle: false,
+            };
+            let response = rpc(&conn, BackendRequest::RemotePlayback(play)).await;
+            if let Some(reason) = expected_error {
+                assert!(matches!(response, BackendResponse::Error { message } if message.contains(name) && message.contains(reason)));
+            } else {
+                assert!(
+                    matches!(response, BackendResponse::RemotePlayback(_)),
+                    "{response:?}"
+                );
+                while std::fs::metadata(&captured).map_or(0, |file| file.len()) == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                rpc(
+                    &conn,
+                    BackendRequest::RemotePlayback(RemotePlaybackCommand::Stop),
+                )
+                .await;
+                std::fs::remove_file(&captured).unwrap();
+            }
+        })
+        .await
+        .expect("server must select the requested output or return an error");
+        server.kill().await.unwrap();
+    }
+    client.close().await;
 }

@@ -4,7 +4,10 @@ use std::str::FromStr;
 
 use iroh::{EndpointAddr, EndpointId, RelayUrl, Watcher};
 use iroh_tickets::endpoint::EndpointTicket;
-use server::{BackendRequest, IrohConfig, MusicServer, ServerConfig, spawn_iroh_server_with_port};
+use server::{
+    BackendRequest, IrohConfig, MusicServer, RemoteOutput, ServerConfig,
+    spawn_iroh_server_with_port,
+};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -116,7 +119,7 @@ fn parse_config(
     args: impl Iterator<Item = String>,
 ) -> server::Result<(ServerConfig, IrohConfig, Option<u16>)> {
     let mut music_dir: Option<std::path::PathBuf> = None;
-    let mut remote = false;
+    let mut remote_output = None;
     let mut iroh = IrohConfig::default();
     let mut port = None;
     let mut args = args.peekable();
@@ -124,7 +127,20 @@ fn parse_config(
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--music-dir" => music_dir = args.next().map(Into::into),
-            "--remote" => remote = true,
+            "--remote" => {
+                remote_output.get_or_insert(RemoteOutput::Default);
+            }
+            "--remote-output" => {
+                let name = args
+                    .next()
+                    .filter(|value| !value.trim().is_empty() && !value.starts_with("--"))
+                    .ok_or_else(|| {
+                        server::Error::InvalidRequest(
+                            "--remote-output requires a device name".into(),
+                        )
+                    })?;
+                remote_output = Some(RemoteOutput::Named(name));
+            }
             "--secret" => iroh.secret = Some(args.next().ok_or_else(missing_value)?),
             "--relay" => iroh.relay = Some(args.next().ok_or_else(missing_value)?),
             "--port" => {
@@ -149,7 +165,7 @@ fn parse_config(
         server::Error::InvalidRequest("expected --music-dir /path/to/music".to_string())
     })?;
     let mut config = ServerConfig::new(music_dir);
-    config.remote = remote;
+    config.remote_output = remote_output;
     Ok((config, iroh, port))
 }
 
@@ -171,9 +187,12 @@ fn print_usage() {
     println!("  server --ipadic-license");
     println!("  server --jmdict-license");
     println!(
-        "  server --music-dir /path/to/music [--remote] [--secret <secret-key>] [--relay <relay-url>] [--port <udp-port>] [--peer <endpoint-id> ...]"
+        "  server --music-dir /path/to/music [--remote | --remote-output <device>] [--secret <secret-key>] [--relay <relay-url>] [--port <udp-port>] [--peer <endpoint-id> ...]"
     );
-    println!("  --remote  Allow connected clients to play music on the server's audio output.");
+    println!("  --remote                  Allow playback on the server's default audio output.");
+    println!(
+        "  --remote-output <device>  Allow playback on this server output by exact name or device ID."
+    );
 }
 
 #[cfg(test)]
@@ -181,14 +200,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_playback_is_opt_in() {
-        for remote in [false, true] {
+    fn remote_output_is_opt_in_and_an_explicit_device_wins() {
+        let named = Some(RemoteOutput::Named("USB Speakers".into()));
+        for (flags, expected) in [
+            (&[][..], None),
+            (&["--remote"], Some(RemoteOutput::Default)),
+            (&["--remote-output", "USB Speakers"], named.clone()),
+            (
+                &["--remote", "--remote-output", "USB Speakers"],
+                named.clone(),
+            ),
+            (&["--remote-output", "USB Speakers", "--remote"], named),
+        ] {
             let args = ["--music-dir", "/music"]
                 .into_iter()
-                .chain(remote.then_some("--remote"));
+                .chain(flags.iter().copied());
             assert_eq!(
-                parse_config(args.map(str::to_string)).unwrap().0.remote,
-                remote
+                parse_config(args.map(str::to_string))
+                    .unwrap()
+                    .0
+                    .remote_output,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn remote_output_requires_a_device_name() {
+        for value in [None, Some(" "), Some("--remote")] {
+            let args = ["--music-dir", "/music", "--remote-output"]
+                .into_iter()
+                .chain(value);
+            let error = parse_config(args.map(str::to_string)).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("--remote-output requires a device name")
             );
         }
     }

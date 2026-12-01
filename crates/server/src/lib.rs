@@ -12,7 +12,7 @@ pub mod scanner;
 pub mod server;
 pub mod stream;
 
-pub use config::ServerConfig;
+pub use config::{RemoteOutput, ServerConfig};
 pub use error::{Error, Result};
 pub use index::{CoverArtSource, LibraryIndex};
 pub use iroh_rpc::{

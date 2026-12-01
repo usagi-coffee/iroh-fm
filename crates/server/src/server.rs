@@ -134,8 +134,9 @@ impl MusicServer {
             spawn_library_watcher(config.music_dir.clone(), Arc::clone(&library))?;
         let lyrics = LyricsService::new(&config, Arc::clone(&library))?;
         let remote_player = config
-            .remote
-            .then(|| RemotePlayer::new(config.music_dir.clone(), Arc::clone(&library)))
+            .remote_output
+            .clone()
+            .map(|output| RemotePlayer::new(config.music_dir.clone(), Arc::clone(&library), output))
             .transpose()?;
 
         Ok(Self {
@@ -257,7 +258,8 @@ impl MusicServer {
                 drop(library);
                 let player = self.remote_player.as_ref().ok_or_else(|| {
                     Error::InvalidRequest(
-                        "Server playback is disabled (start with --remote to enable it)".into(),
+                        "Server playback is disabled (start with --remote or --remote-output)"
+                            .into(),
                     )
                 })?;
                 Ok(BackendResponse::RemotePlayback(player.command(command)?))
@@ -1277,7 +1279,7 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let mut config = ServerConfig::new(&root);
         for enabled in [false, true] {
-            config.remote = enabled;
+            config.remote_output = enabled.then_some(crate::RemoteOutput::Default);
             let server = MusicServer::load(config.clone()).unwrap();
             let response =
                 server.handle_for_identity(BackendRequest::RemotePlayback(Volume(0.25)), Some("a"));
