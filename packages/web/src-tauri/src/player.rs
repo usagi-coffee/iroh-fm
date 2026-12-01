@@ -248,6 +248,8 @@ async fn start(
     client_handle: u64,
     queue: Vec<String>,
     selected: usize,
+    position: Duration,
+    paused: bool,
 ) -> Result<DesktopPlayerState, String> {
     let (generation, client, track_id) = {
         let mut registry = state
@@ -291,17 +293,25 @@ async fn start(
                     format!("could not open the default audio device: {error}")
                 })?);
         }
-        let outgoing = audio.player.take();
         let player = Arc::new(Player::connect_new(
             audio.device.as_ref().expect("device exists").mixer(),
         ));
-        player.set_volume(if outgoing.is_some() {
+        player.set_volume(if audio.player.is_some() {
             0.0
         } else {
             audio.volume
         });
+        player.pause();
         player.append(source);
-        audio.player = Some(player.clone());
+        if !position.is_zero() {
+            player
+                .try_seek(position)
+                .map_err(|error| error.to_string())?;
+        }
+        if !paused {
+            player.play();
+        }
+        let outgoing = audio.player.replace(player.clone());
         audio.active.push_back(selected);
         audio.loading = false;
         log::info!("desktop player started track_id={track_id}");
@@ -341,12 +351,24 @@ pub(super) async fn desktop_play(
     handle: u64,
     track_id: String,
     queue: Vec<String>,
+    position: Option<f64>,
+    paused: Option<bool>,
 ) -> Result<DesktopPlayerState, String> {
     let selected = queue
         .iter()
         .position(|id| id == &track_id)
         .ok_or_else(|| "selected track is not in the desktop queue".to_string())?;
-    start((*state).clone(), handle, queue, selected).await
+    let position = Duration::try_from_secs_f64(position.unwrap_or_default())
+        .map_err(|_| "invalid playback position".to_string())?;
+    start(
+        (*state).clone(),
+        handle,
+        queue,
+        selected,
+        position,
+        paused.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -459,16 +481,24 @@ pub(super) async fn desktop_player_command(
                 None
             }
             "stop" => {
-                audio.player.take();
-                audio.active.clear();
-                audio.queue.clear();
+                // Invalidate pending downloads and crossfades before handing
+                // the speakers to a different output.
+                close(audio);
                 None
             }
             _ => return Err(format!("unsupported desktop player command: {command}")),
         }
     };
     if let Some((selected, queue)) = switch {
-        return start((*state).clone(), handle, queue, selected).await;
+        return start(
+            (*state).clone(),
+            handle,
+            queue,
+            selected,
+            Duration::ZERO,
+            false,
+        )
+        .await;
     }
     let mut registry = state
         .0

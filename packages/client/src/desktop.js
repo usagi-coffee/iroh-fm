@@ -147,12 +147,14 @@ class DesktopInner {
   /**
    * @param {{id: string}} track
    * @param {Array<{id: string}>} queue
+   * @param {{position: number, paused: boolean}} [start]
    */
-  playNative(track, queue) {
+  playNative(track, queue, start) {
     return invoke("desktop_play", {
       handle: this.handle,
       trackId: track.id,
       queue: queue.map(({ id }) => id),
+      ...start,
     });
   }
 
