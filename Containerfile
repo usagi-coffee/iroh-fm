@@ -1,6 +1,6 @@
 FROM docker.io/library/rust:1-bookworm AS build
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends mold \
+    && apt-get install -y --no-install-recommends mold pkg-config libasound2-dev \
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTFLAGS="-C link-arg=-fuse-ld=mold"
 WORKDIR /build
@@ -19,7 +19,7 @@ RUN --mount=type=cache,id=iroh-fm-target,target=/build/target,sharing=locked \
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libasound2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/iroh-fm /usr/local/bin/iroh-fm
 COPY crates/server/IPADIC-COPYING /usr/share/licenses/iroh-fm/IPADIC-COPYING

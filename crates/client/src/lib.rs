@@ -178,6 +178,7 @@ impl Client {
                 self.log_connection_path_if_changed(&conn, "request").await;
                 Ok(response)
             }
+            Err(error) if request.changes_remote_playback() => Err(error),
             Err(error) => {
                 rpc_log!(
                     "[client-rpc] request failed kind={} error={error}; reconnecting once",
@@ -421,6 +422,7 @@ fn request_name(request: &BackendRequest) -> &'static str {
         BackendRequest::ResolveId { .. } => "ResolveId",
         BackendRequest::Search { .. } => "Search",
         BackendRequest::OpenStream { .. } => "OpenStream",
+        BackendRequest::RemotePlayback(_) => "RemotePlayback",
     }
 }
 

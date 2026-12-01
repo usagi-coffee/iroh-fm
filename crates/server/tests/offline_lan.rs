@@ -4,8 +4,12 @@ use std::process::Stdio;
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use iroh::{Endpoint, EndpointAddr, RelayMode, endpoint::presets};
+use iroh::{
+    Endpoint, EndpointAddr, RelayMode,
+    endpoint::{Connection, presets},
+};
 use iroh_tickets::endpoint::EndpointTicket;
+use protocol::RemotePlaybackCommand;
 use server::{BackendRequest, BackendResponse, IROH_ALPN};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
@@ -34,13 +38,19 @@ impl Drop for MusicDir {
     }
 }
 
-async fn start_server(music: &MusicDir, port: u16, relay: &str) -> (Child, EndpointTicket) {
+async fn start_server(
+    music: &MusicDir,
+    port: u16,
+    relay: &str,
+    remote: bool,
+) -> (Child, EndpointTicket) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_iroh-fm"))
         .arg("--music-dir")
         .arg(&music.0)
         // A fixed test identity lets the original ticket survive a restart.
         .args(["--secret", &"07".repeat(32)])
         .args(["--port", &port.to_string(), "--relay", relay])
+        .args(remote.then_some("--remote"))
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
@@ -64,24 +74,40 @@ async fn start_server(music: &MusicDir, port: u16, relay: &str) -> (Child, Endpo
     (child, ticket)
 }
 
-async fn check_direct_rpc(client: &Endpoint, address: EndpointAddr) {
+async fn rpc(connection: &Connection, request: BackendRequest) -> BackendResponse {
+    let (mut send, mut recv) = connection.open_bi().await.unwrap();
+    let bytes = serde_json::to_vec(&request).unwrap();
+    send.write_u32(bytes.len().try_into().unwrap())
+        .await
+        .unwrap();
+    send.write_all(&bytes).await.unwrap();
+    send.finish().unwrap();
+    let length = recv.read_u32().await.unwrap();
+    let mut bytes = vec![0; length as usize];
+    recv.read_exact(&mut bytes).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn check_direct_rpc(client: &Endpoint, address: EndpointAddr, remote: bool) {
     timeout(Duration::from_secs(10), async {
         let connection = client
             .connect(address, IROH_ALPN)
             .await
             .expect("connect directly without relay or discovery");
-        let (mut send, mut recv) = connection.open_bi().await.unwrap();
-        let request = serde_json::to_vec(&BackendRequest::GetLibrarySummary).unwrap();
-        send.write_u32(request.len().try_into().unwrap())
-            .await
-            .unwrap();
-        send.write_all(&request).await.unwrap();
-        send.finish().unwrap();
-        let length = recv.read_u32().await.unwrap();
-        let mut bytes = vec![0; length as usize];
-        recv.read_exact(&mut bytes).await.unwrap();
-        let response: BackendResponse = serde_json::from_slice(&bytes).unwrap();
+        let response = rpc(&connection, BackendRequest::GetLibrarySummary).await;
         assert!(matches!(response, BackendResponse::LibrarySummary(_)));
+        let response = rpc(
+            &connection,
+            BackendRequest::RemotePlayback(RemotePlaybackCommand::Volume(0.25)),
+        )
+        .await;
+        if remote {
+            assert!(
+                matches!(response, BackendResponse::RemotePlayback(state) if state.volume == 0.25)
+            );
+        } else {
+            assert!(matches!(response, BackendResponse::Error { .. }));
+        }
         assert!(
             connection
                 .paths()
@@ -106,7 +132,7 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
     let port = reservation.local_addr().unwrap().port();
     drop(reservation);
 
-    let (mut server, ticket) = start_server(&music, port, &relay_url).await;
+    let (mut server, ticket) = start_server(&music, port, &relay_url, false).await;
     let address = ticket.endpoint_addr();
     assert!(
         address.ip_addrs().next().is_some(),
@@ -126,13 +152,14 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
         .fold(EndpointAddr::new(address.id), |addr, ip| {
             addr.with_ip_addr(*ip)
         });
-    check_direct_rpc(&client, direct_address.clone()).await;
+    check_direct_rpc(&client, direct_address.clone(), false).await;
     server.kill().await.unwrap();
     server.wait().await.unwrap();
 
-    let (mut restarted, new_ticket) = start_server(&music, port, &relay_url).await;
+    // The ticket stays valid when the operator restarts with a different output policy.
+    let (mut restarted, new_ticket) = start_server(&music, port, &relay_url, true).await;
     assert_eq!(new_ticket.endpoint_addr().id, address.id);
-    check_direct_rpc(&client, direct_address).await;
+    check_direct_rpc(&client, direct_address, true).await;
     client.close().await;
 
     // Also dial the unmodified, saved ticket with an unavailable relay
@@ -142,7 +169,7 @@ async fn offline_startup_ticket_supports_direct_rpc_and_server_restart() {
         .bind()
         .await
         .unwrap();
-    check_direct_rpc(&client, address.clone()).await;
+    check_direct_rpc(&client, address.clone(), true).await;
     client.close().await;
 
     #[cfg(unix)]

@@ -7,6 +7,7 @@ mod jmdict;
 #[cfg(test)]
 mod jmdict_build;
 mod lyrics;
+mod playback;
 pub mod scanner;
 pub mod server;
 pub mod stream;

@@ -1,4 +1,4 @@
-import { bootstrap, getTrackLyrics } from "./protocol.js";
+import { bootstrap, getTrackLyrics, ServerPlayback } from "./protocol.js";
 import type { BackendRequest, BackendResponse, LyricsStatus, TrackLyrics } from "./types.js";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -68,13 +68,14 @@ describe("library bootstrap cache", () => {
       async (request) => {
         firstRequests.push(request);
         if (typeof request === "object" && "GetLibrarySnapshot" in request)
-          return { LibrarySnapshot: library() } as BackendResponse;
+          return { LibrarySnapshot: { ...library(), remote_playback: true } } as BackendResponse;
         return stateResponse(request);
       },
       "",
       identity,
     );
     expect(first.tracks[0]?.title).toBe("Track");
+    expect(first.remotePlayback).toBe(true);
     expect(storage.length).toBe(1);
 
     const secondRequests: BackendRequest[] = [];
@@ -92,6 +93,7 @@ describe("library bootstrap cache", () => {
     );
 
     expect(second.tracks[0]?.title).toBe("Track");
+    expect(second.remotePlayback).toBe(false); // Same library, restarted without --remote.
     expect(second.starred.tracks[0]?.title).toBe("New favorite");
     expect(secondRequests).toContain("GetStarred");
     expect(secondRequests).toContain("ListPlaylists");
@@ -144,6 +146,7 @@ describe("library bootstrap cache", () => {
     );
 
     expect(result.tracks[0]?.title).toBe("Legacy");
+    expect(result.remotePlayback).toBe(false);
     expect(requests).toContain("GetLibrarySummary");
     expect(requests).toContain("ListTracks");
   });
@@ -167,6 +170,48 @@ describe("library bootstrap cache", () => {
 
     expect(result.tracks[0]?.title).toBe("Unstored");
   });
+});
+
+test("server playback preserves command order and coalesces queued slider input", async () => {
+  const calls: BackendRequest[] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const control = new ServerPlayback({
+    async request(request) {
+      calls.push(request);
+      if (calls.length === 1) {
+        started.resolve();
+        await release.promise;
+        return { Error: { message: "no server audio device" } };
+      }
+      return {
+        RemotePlayback: {
+          track_id: null,
+          playing: false,
+          position: 0,
+          duration: 0,
+          volume: 0.5,
+          repeat: false,
+          shuffle: false,
+          error: null,
+        },
+      };
+    },
+  });
+  const first = control.send("Next");
+  await started.promise;
+  const moves = [0.2, 0.3, 0.4].map((Volume) => control.send({ Volume }));
+  const stopped = control.send("Stop");
+  expect(calls).toEqual([{ RemotePlayback: "Next" }]);
+  release.resolve();
+  await expect(first).rejects.toThrow("no server audio device");
+  await Promise.all([...moves, stopped]);
+  expect(calls).toEqual([
+    { RemotePlayback: "Next" },
+    { RemotePlayback: { Volume: 0.4 } },
+    { RemotePlayback: "Stop" },
+  ]);
+  expect(control.busy).toBe(false);
 });
 
 describe("track lyrics", () => {

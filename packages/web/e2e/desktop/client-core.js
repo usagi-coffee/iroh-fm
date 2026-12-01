@@ -24,6 +24,21 @@ class DesktopInner extends NativeFixtureClient {
 
   request(raw) {
     const request = JSON.parse(raw);
+    if (request.RemotePlayback) return super.request(request).then(JSON.stringify);
+    if (request.GetLibrarySnapshot && this.remotePlaybackAvailable) {
+      return this.bootstrap().then(({ summary, artists, albums, tracks }) =>
+        JSON.stringify({
+          LibrarySnapshot: {
+            summary,
+            artists,
+            albums,
+            tracks,
+            revision: "remote-fixture",
+            remote_playback: true,
+          },
+        }),
+      );
+    }
     let response;
     if (request === "GetLibrarySummary")
       response = {
@@ -98,12 +113,12 @@ class DesktopInner extends NativeFixtureClient {
     return true;
   }
 
-  async playNative(track, queue) {
+  async playNative(track, queue, { position = 0, paused = false } = {}) {
     this.queue = queue.map(({ id }) => id);
     this.currentIndex = this.queue.indexOf(track.id);
     this.trackId = track.id;
-    this.position = 0;
-    this.playing = true;
+    this.position = position;
+    this.playing = !paused;
     await this.prefetchMemoryTrack(track.id);
     const state = this.snapshot();
     const next = this.queue[(this.currentIndex + 1) % this.queue.length];

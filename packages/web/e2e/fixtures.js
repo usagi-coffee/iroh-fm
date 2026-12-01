@@ -140,11 +140,16 @@ export class FixtureClient {
   receivedBytes = 0;
   playlists = [];
 
+  get remotePlaybackAvailable() {
+    return localStorage.getItem("iroh-fm-e2e-remote") === "true";
+  }
+
   bootstrap() {
     const bootstrapError = localStorage.getItem("iroh-fm-e2e-bootstrap-error");
     if (bootstrapError) throw new Error(bootstrapError);
     const library = fixtureLibrary();
     return Promise.resolve({
+      remotePlayback: this.remotePlaybackAvailable,
       summary: {
         artist_count: 1,
         album_count: library.albums.length,
@@ -216,8 +221,46 @@ export class FixtureClient {
     return Promise.resolve();
   }
 
-  request() {
-    return Promise.resolve({});
+  async request(request) {
+    const command = request?.RemotePlayback;
+    if (!command) return {};
+    if (!this.remotePlaybackAvailable) throw new Error("Server playback is disabled");
+    const state = (this.serverState ??= {
+      track_id: null,
+      queue: [],
+      duration: 0,
+      position: 0,
+      playing: false,
+      volume: 0.5,
+      repeat: false,
+      shuffle: false,
+      error: null,
+    });
+    const taken = command === "TakeQueue" ? { ...state, queue: [...state.queue] } : null;
+    if (command.Play && !(command.Play.if_idle && state.track_id)) {
+      const { queue, index, position, paused } = command.Play;
+      Object.assign(state, {
+        queue,
+        track_id: queue[index],
+        duration: TRACK_SECONDS,
+        position,
+        playing: !paused,
+      });
+    } else if (command === "Stop" || command === "TakeQueue") {
+      Object.assign(state, { queue: [], track_id: null, position: 0, playing: false, duration: 0 });
+    } else if (command === "Next" || command === "Previous") {
+      const i = state.queue.indexOf(state.track_id) + (command === "Next" ? 1 : -1);
+      state.track_id = state.queue[(i + state.queue.length) % state.queue.length];
+      state.position = 0;
+      state.playing = true;
+    } else if (typeof command === "object") {
+      if ("Pause" in command) state.playing = !command.Pause;
+      if ("Seek" in command) state.position = command.Seek;
+      if ("Volume" in command) state.volume = command.Volume;
+    }
+    globalThis.__IROH_FM_E2E_SERVER_PLAYER__ = state;
+    const { queue: _queue, ...snapshot } = state;
+    return { RemotePlayback: taken ?? snapshot };
   }
 
   async getTrackLyrics(id) {
@@ -364,12 +407,12 @@ export class NativeFixtureClient extends FixtureClient {
     return state;
   }
 
-  async playNative(track, queue, onProgress = () => {}) {
+  async playNative(track, queue, onProgress = () => {}, { position = 0, paused = false } = {}) {
     this.queue = queue.map(({ id }) => id);
     this.currentIndex = this.queue.indexOf(track.id);
     this.trackId = track.id;
-    this.position = 0;
-    this.playing = true;
+    this.position = position;
+    this.playing = !paused;
     onProgress(0, TRACK_BYTES);
     await delay(30);
     this.memoryCached.add(track.id);

@@ -26,6 +26,7 @@ export class Connection {
   error = $state("");
   /** @type {Awaited<ReturnType<typeof ClientCore.connect>> | null} */
   client = $state(null);
+  remotePlaybackAvailable = $state(false);
   /** @type {Awaited<ReturnType<typeof ClientCore.connect>> | null} */
   loadingClient = $state(null);
   info = $state.raw({ path_type: "unknown", address: "", received_bytes: 0 });
@@ -86,7 +87,7 @@ export class Connection {
         }
         this.connectionSamples.set(client, { bytes: info.received_bytes, time: now });
         this.info = info;
-        void this.app.player.refreshNativeState(client);
+        void this.app.player.refreshPlaybackState(client);
       } catch {
         // The connection may be closing while settings are applied.
       } finally {
@@ -365,6 +366,7 @@ export class Connection {
     this.app.library.replaceTracks(tracks, cachedIds);
     this.app.library.starred = data.starred;
     this.app.library.playlists = data.playlists ?? [];
+    this.remotePlaybackAvailable = data.remotePlayback;
 
     // Search metadata and starred/list indexes are intentionally paid for while
     // the startup loader still owns the screen.
@@ -416,7 +418,11 @@ export class Connection {
 
       // Commit only after the candidate is fully configured. Until this point,
       // a failure leaves the previous client and its playback untouched.
-      this.app.player.stop();
+      await this.app.player.stop();
+      if (operation !== this.operationGeneration) {
+        await nextClient.close().catch(() => {});
+        return false;
+      }
       this.installLibrarySnapshot(snapshot);
       this.client = nextClient;
       if (previousClient && previousClient !== nextClient)
@@ -451,9 +457,10 @@ export class Connection {
     this.operationGeneration += 1;
     this.connecting = false;
     this.loadingClient = null;
-    this.app.player.stop();
     const previous = this.client;
+    const stopped = this.app.player.stop();
     this.client = null;
+    this.remotePlaybackAvailable = false;
     this.ticket = "";
     this.endpoint = "";
     this.relays = [""];
@@ -461,6 +468,9 @@ export class Connection {
     localStorage.removeItem("iroh-fm-endpoint");
     localStorage.removeItem("iroh-fm-relays");
     localStorage.removeItem("iroh-fm-relay");
+    await stopped.catch(() => {
+      this.error = "Disconnected, but the server could not confirm that playback stopped.";
+    });
     if (previous) await previous.close().catch(() => {});
   }
 

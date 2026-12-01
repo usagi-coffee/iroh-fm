@@ -4,4 +4,4 @@ import type { Artist } from "./Artist.js";
 import type { LibrarySummary } from "./LibrarySummary.js";
 import type { Track } from "./Track.js";
 
-export type LibrarySnapshot = { revision: string, summary: LibrarySummary, artists: Array<Artist>, albums: Array<Album>, tracks: Array<Track>, };
+export type LibrarySnapshot = { revision: string, remote_playback?: boolean, summary: LibrarySummary, artists: Array<Artist>, albums: Array<Album>, tracks: Array<Track>, };

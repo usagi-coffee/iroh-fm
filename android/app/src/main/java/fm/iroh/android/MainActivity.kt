@@ -487,6 +487,8 @@ class MainActivity : ComponentActivity() {
     private fun play(payload: JSONObject): JSONObject {
         val player = controller ?: error("native player is starting")
         val selectedTrackId = payload.getString("trackId")
+        val position = (payload.optDouble("position", 0.0) * 1000).toLong().coerceAtLeast(0)
+        val playWhenReady = !payload.optBoolean("paused", false)
         if (NativeCore.offlineOnly) {
             check(NativeAudioCache.isPlaybackCached(NativeCore.activeRemoteId, selectedTrackId)) {
                 "track is not available in the Android offline cache"
@@ -497,9 +499,9 @@ class MainActivity : ComponentActivity() {
             val selected = (0 until player.mediaItemCount)
                 .firstOrNull { player.getMediaItemAt(it).mediaId == selectedTrackId }
                 ?: error("native queue is not available")
-            player.seekTo(selected, 0L)
+            player.seekTo(selected, position)
+            player.playWhenReady = playWhenReady
             player.prepare()
-            player.play()
             return playerState()
         }
         val items = (0 until queue.length())
@@ -525,9 +527,9 @@ class MainActivity : ComponentActivity() {
                     NativeAudioCache.isPlaybackCached(NativeCore.activeRemoteId, it.mediaId)
             }
         val selected = items.indexOfFirst { it.mediaId == selectedTrackId }.coerceAtLeast(0)
-        player.setMediaItems(items, selected, 0)
+        player.setMediaItems(items, selected, position)
+        player.playWhenReady = playWhenReady
         player.prepare()
-        player.play()
         return playerState()
     }
 

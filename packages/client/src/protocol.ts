@@ -1,10 +1,16 @@
-import type { BackendRequest, BackendResponse } from "./types.js";
+import type {
+  BackendRequest,
+  BackendResponse,
+  RemotePlaybackCommand,
+  RemotePlaybackState,
+} from "./types.js";
 
 type ObjectResponse = Exclude<BackendResponse, string>;
 type Keys<T> = T extends unknown ? keyof T : never;
 type VariantName = Keys<ObjectResponse>;
 type Variant<K extends VariantName> = Extract<ObjectResponse, Record<K, unknown>>[K];
 type Request = (request: BackendRequest) => Promise<BackendResponse>;
+type QueuedCommand = { command: RemotePlaybackCommand; result: Promise<RemotePlaybackState> };
 type CacheIdentity = { serverId: string; clientId: string };
 
 const LIBRARY_CACHE_FORMAT = 1;
@@ -114,7 +120,7 @@ function writeCachedLibrary(identity: CacheIdentity | undefined, library: Cached
   }
 }
 
-async function legacyLibrary(request: Request): Promise<LibraryData> {
+async function legacyLibrary(request: Request) {
   const [summary, albums, artists, tracks] = await Promise.all([
     request("GetLibrarySummary"),
     request("ListAlbums"),
@@ -122,6 +128,7 @@ async function legacyLibrary(request: Request): Promise<LibraryData> {
     request("ListTracks"),
   ]);
   return {
+    remotePlayback: false,
     summary: variant(summary, "LibrarySummary"),
     albums: variant(albums, "Albums"),
     artists: variant(artists, "Artists"),
@@ -129,7 +136,7 @@ async function legacyLibrary(request: Request): Promise<LibraryData> {
   };
 }
 
-async function validatedLibrary(request: Request, identity?: CacheIdentity): Promise<LibraryData> {
+async function validatedLibrary(request: Request, identity?: CacheIdentity) {
   const cached = readCachedLibrary(identity);
   try {
     const response = await request({
@@ -142,7 +149,7 @@ async function validatedLibrary(request: Request, identity?: CacheIdentity): Pro
       cached &&
       response.LibraryNotModified.revision === cached.revision
     ) {
-      return cached;
+      return { ...cached, remotePlayback: Boolean(response.LibraryNotModified.remote_playback) };
     }
     const snapshot = variant(response, "LibrarySnapshot");
     const candidate: CachedLibrary = {
@@ -155,7 +162,7 @@ async function validatedLibrary(request: Request, identity?: CacheIdentity): Pro
     };
     if (!validLibrary(candidate)) throw new Error("backend returned an invalid library snapshot");
     writeCachedLibrary(identity, candidate);
-    return candidate;
+    return { ...candidate, remotePlayback: Boolean(snapshot.remote_playback) };
   } catch {
     // Servers predating GetLibrarySnapshot reject the request. Preserve
     // compatibility by using the original requests and do not trust cache.
@@ -178,6 +185,52 @@ export async function bootstrap(request: Request, starredKey = "", cacheIdentity
 
 export async function getTrackLyrics(request: Request, trackId: string) {
   return variant(await request({ GetTrackLyrics: { track_id: trackId } }), "TrackLyrics");
+}
+
+/** Each RPC uses its own stream. Serialize controls so a delayed play, seek or
+ * volume change cannot arrive after a later stop or undo the last slider value. */
+export class ServerPlayback {
+  #request: Request;
+  #tail = Promise.resolve();
+  #pending = 0;
+  #queued?: QueuedCommand;
+
+  constructor(client: { request: Request }) {
+    this.#request = client.request.bind(client);
+  }
+
+  get busy() {
+    return this.#pending !== 0;
+  }
+
+  send(command: RemotePlaybackCommand): Promise<RemotePlaybackState> {
+    const queued = this.#queued;
+    if (
+      queued &&
+      typeof queued.command === "object" &&
+      typeof command === "object" &&
+      (("Volume" in queued.command && "Volume" in command) ||
+        ("Seek" in queued.command && "Seek" in command))
+    ) {
+      queued.command = command;
+      return queued.result;
+    }
+
+    this.#pending++;
+    const next: QueuedCommand = {
+      command,
+      result: this.#tail.then(async () => {
+        if (this.#queued === next) this.#queued = undefined;
+        return variant(await this.#request({ RemotePlayback: next.command }), "RemotePlayback");
+      }),
+    };
+    const settled = () => {
+      this.#pending--;
+    };
+    this.#tail = next.result.then(settled, settled);
+    this.#queued = next;
+    return next.result;
+  }
 }
 
 export async function getPlaylist(request: Request, playlistId: string) {

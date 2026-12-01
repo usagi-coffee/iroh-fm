@@ -42,6 +42,10 @@ iroh-fm --music-dir /path/to/music
 
 The server scans and indexes the library, watches it for changes, and prints an iroh endpoint ticket. For the [iroh-fm web player](https://usagi-coffee.github.io/iroh-fm/), wait for relay connectivity and use the latest printed ticket; the first startup ticket may contain only LAN addresses usable by native clients. Paste the ticket into the web player and connect.
 
+To use the server's speakers, start it with `iroh-fm --music-dir /path/to/music --remote`, then select **Play on server** in the player's top bar. Playback stays on the client until you select it. The queue and volume are shared by everyone controlling the server; the slider changes the server player's volume, not the host's system volume or the client's saved volume. Switch the toggle off to bring the current track back to your device.
+
+Server playback supports MP3, FLAC, AAC/M4A, Ogg Vorbis and PCM WAV. The server process needs access to a default audio output (for a Linux container, expose the host audio device). Building the server on Linux requires the ALSA development package, such as `libasound2-dev` on Debian. Use `--peer` to restrict who can control the speakers.
+
 To prepare a link that opens the library directly, place the server ticket in the URL fragment:
 
 ```fish

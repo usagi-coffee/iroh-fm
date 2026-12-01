@@ -18,7 +18,9 @@
 
   const track = $derived(App.player.currentTrack);
   const duration = $derived(App.player.duration || track?.duration_seconds || 0);
-  const downloading = $derived(Boolean(track?.downloading && !track.cached && !track.memoryCached));
+  const downloading = $derived(
+    !App.player.remote && Boolean(track?.downloading && !track.cached && !track.memoryCached),
+  );
   let lyricsVisible = $state(false);
   const lyricExport = new LyricExport();
   /** @type {import('#lib/lyrics-request.js').TrackLyrics | null} */
@@ -196,7 +198,11 @@
         <span class="text-3xs text-overlay0 desktop:block hidden font-mono"
           >{formatTime(App.player.currentTime)} / {formatTime(duration)}</span
         >
-        <div class="text-overlay1 tablet-xl:flex hidden items-center gap-2">
+        <div
+          class="text-overlay1 tablet-xl:flex items-center gap-2 {App.player.remote
+            ? 'flex'
+            : 'hidden'}"
+        >
           <VolumeIcon class="text-sm" /><input
             type="range"
             min="0"
@@ -204,33 +210,35 @@
             step="0.01"
             bind:value={App.player.playbackVolume}
             onchange={(event) => event.currentTarget.blur()}
-            class="accent-teal h-1 w-20 cursor-pointer"
-            aria-label="Volume"
+            class="accent-teal tablet-xl:w-20 h-1 w-14 cursor-pointer"
+            aria-label={App.player.remote ? "Server volume" : "Volume"}
           />
         </div>
       </div>
     </div>
   </footer>
 
-  <audio
-    {@attach App.player.attachAudio}
-    src={App.player.audioSrc || undefined}
-    onplay={() => (App.player.playing = true)}
-    onpause={() => (App.player.playing = false)}
-    ontimeupdate={(event) => {
-      const audio = event.currentTarget;
-      App.player.currentTime = audio.currentTime;
-      App.player.duration = Number.isFinite(audio.duration)
-        ? audio.duration
-        : track?.duration_seconds || 0;
-    }}
-    onloadedmetadata={(event) => {
-      const audio = event.currentTarget;
-      App.player.duration = Number.isFinite(audio.duration)
-        ? audio.duration
-        : track?.duration_seconds || 0;
-      audio.volume = App.player.volume;
-    }}
-    onended={() => App.player.onEnded()}
-  ></audio>
+  {#if !App.player.remote}
+    <audio
+      {@attach App.player.attachAudio}
+      src={App.player.audioSrc || undefined}
+      onplay={() => (App.player.playing = true)}
+      onpause={() => (App.player.playing = false)}
+      ontimeupdate={(event) => {
+        const audio = event.currentTarget;
+        App.player.currentTime = audio.currentTime;
+        App.player.duration = Number.isFinite(audio.duration)
+          ? audio.duration
+          : track?.duration_seconds || 0;
+      }}
+      onloadedmetadata={(event) => {
+        const audio = event.currentTarget;
+        App.player.duration = Number.isFinite(audio.duration)
+          ? audio.duration
+          : track?.duration_seconds || 0;
+        audio.volume = App.player.volume;
+      }}
+      onended={() => App.player.onEnded()}
+    ></audio>
+  {/if}
 </div>

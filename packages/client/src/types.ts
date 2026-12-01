@@ -17,6 +17,8 @@ export type { LyricReading } from "./generated/LyricReading.js";
 export type { LyricSense } from "./generated/LyricSense.js";
 export type { Playlist } from "./generated/Playlist.js";
 export type { PlaylistId } from "./generated/PlaylistId.js";
+export type { RemotePlaybackCommand } from "./generated/RemotePlaybackCommand.js";
+export type { RemotePlaybackState } from "./generated/RemotePlaybackState.js";
 export type { ResolvedId } from "./generated/ResolvedId.js";
 export type { SearchQuery } from "./generated/SearchQuery.js";
 export type { StarredSet } from "./generated/StarredSet.js";

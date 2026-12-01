@@ -1,0 +1,405 @@
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock, mpsc};
+use std::time::Duration;
+
+use protocol::{RemotePlaybackCommand as Command, RemotePlaybackState, TrackId};
+use rodio::{Decoder, DeviceSinkBuilder, Player, Source, mixer::Mixer};
+
+use crate::{Error, LibraryIndex, Result};
+
+type Request = (Command, mpsc::SyncSender<Result<RemotePlaybackState>>);
+
+/// All peers control the same queue and device. The audio thread owns both and
+/// advances the queue even when no controller is connected.
+pub(crate) struct RemotePlayer(mpsc::SyncSender<Request>);
+
+impl RemotePlayer {
+    pub(crate) fn new(root: PathBuf, library: Arc<RwLock<LibraryIndex>>) -> Result<Self> {
+        let (send, receive) = mpsc::sync_channel(32);
+        std::thread::Builder::new()
+            .name("server-playback".into())
+            .spawn(move || {
+                let mut playback = Playback::new(root, library, || {
+                    let device = DeviceSinkBuilder::open_default_sink().map_err(|error| {
+                        Error::InvalidRequest(format!(
+                            "Could not open server audio output: {error}"
+                        ))
+                    })?;
+                    Ok((device.mixer().clone(), device))
+                });
+                playback.run(receive);
+            })?;
+        Ok(Self(send))
+    }
+
+    pub(crate) fn command(&self, command: Command) -> Result<RemotePlaybackState> {
+        let (reply, result) = mpsc::sync_channel(1);
+        self.0.try_send((command, reply)).map_err(|error| {
+            Error::InvalidRequest(format!("Server player unavailable: {error}"))
+        })?;
+        result
+            .recv()
+            .map_err(|_| Error::InvalidRequest("Server player stopped".into()))?
+    }
+}
+
+struct Playback<F, D> {
+    root: PathBuf,
+    library: Arc<RwLock<LibraryIndex>>,
+    open_output: F,
+    // Keep the device alive with its mixer until the queue is stopped.
+    output: Option<(Mixer, D)>,
+    player: Option<Player>,
+    queue: Vec<TrackId>,
+    index: usize,
+    duration: Duration,
+    volume: f32,
+    repeat: bool,
+    shuffle: bool,
+    error: Option<String>,
+}
+
+impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
+    fn new(root: PathBuf, library: Arc<RwLock<LibraryIndex>>, open_output: F) -> Self {
+        Self {
+            root,
+            library,
+            open_output,
+            output: None,
+            player: None,
+            queue: Vec::new(),
+            index: 0,
+            duration: Duration::ZERO,
+            volume: 0.5,
+            repeat: false,
+            shuffle: false,
+            error: None,
+        }
+    }
+
+    fn run(&mut self, requests: mpsc::Receiver<Request>) {
+        loop {
+            let request = if self.player.as_ref().is_some_and(|p| !p.is_paused()) {
+                match requests.recv_timeout(Duration::from_millis(100)) {
+                    Ok(request) => Some(request),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                }
+            } else {
+                let Ok(request) = requests.recv() else { return };
+                Some(request)
+            };
+            if self.player.as_ref().is_some_and(Player::empty)
+                && let Err(error) = self.advance(false, self.repeat)
+            {
+                self.stop();
+                self.error = Some(error.to_string());
+            }
+            if let Some((command, reply)) = request {
+                let _ = reply.send(self.command(command));
+            }
+        }
+    }
+
+    fn command(&mut self, command: Command) -> Result<RemotePlaybackState> {
+        match command {
+            Command::State => {}
+            Command::Play { if_idle: true, .. } if self.player.is_some() => {}
+            Command::Play {
+                queue,
+                index,
+                position,
+                paused,
+                ..
+            } => {
+                let id = queue
+                    .get(index)
+                    .ok_or_else(|| Error::InvalidRequest("Invalid playback queue index".into()))?;
+                {
+                    let library = self.library.read().expect("library lock poisoned");
+                    if let Some(missing) = queue.iter().find(|id| !library.tracks.contains_key(id))
+                    {
+                        return Err(Error::NotFound("track", missing.0.clone()));
+                    }
+                }
+                self.start(id, position, paused)?;
+                self.queue = queue;
+                self.index = index;
+            }
+            Command::Pause(paused) => {
+                if let Some(player) = &self.player {
+                    if paused {
+                        player.pause()
+                    } else {
+                        player.play()
+                    }
+                }
+            }
+            Command::Seek(seconds) => {
+                let position = seek_position(seconds, self.duration)?;
+                if let Some(player) = &self.player {
+                    player
+                        .try_seek(position)
+                        .map_err(|e| Error::InvalidRequest(e.to_string()))?;
+                }
+            }
+            Command::Volume(volume) => {
+                if !(0.0..=1.0).contains(&volume) {
+                    return Err(Error::InvalidRequest(
+                        "Volume must be between 0 and 1".into(),
+                    ));
+                }
+                self.volume = volume;
+                if let Some(player) = &self.player {
+                    player.set_volume(volume);
+                }
+            }
+            Command::Next => self.advance(false, false)?,
+            Command::Previous => self.advance(true, false)?,
+            Command::Repeat(enabled) => self.repeat = enabled,
+            Command::Shuffle(enabled) => self.shuffle = enabled,
+            Command::Stop => self.stop(),
+            Command::TakeQueue => {
+                let mut state = self.state();
+                state.queue = Some(std::mem::take(&mut self.queue));
+                self.stop();
+                return Ok(state);
+            }
+        }
+        Ok(self.state())
+    }
+
+    fn state(&self) -> RemotePlaybackState {
+        RemotePlaybackState {
+            track_id: self.queue.get(self.index).cloned(),
+            queue: None,
+            playing: self
+                .player
+                .as_ref()
+                .is_some_and(|p| !p.is_paused() && !p.empty()),
+            duration: self.duration.as_secs_f64(),
+            position: self
+                .player
+                .as_ref()
+                .map_or(0.0, |p| p.get_pos().as_secs_f64()),
+            volume: self.volume,
+            repeat: self.repeat,
+            shuffle: self.shuffle,
+            error: self.error.clone(),
+        }
+    }
+
+    fn start(&mut self, id: &TrackId, seconds: f64, paused: bool) -> Result<()> {
+        let (path, duration) = {
+            let library = self.library.read().expect("library lock poisoned");
+            let track = library
+                .tracks
+                .get(id)
+                .ok_or_else(|| Error::NotFound("track", id.0.clone()))?;
+            (
+                self.root.join(&track.relative_path),
+                track.duration_seconds.unwrap_or(0),
+            )
+        };
+        let source = Decoder::try_from(File::open(path)?)
+            .map_err(|e| Error::InvalidRequest(format!("Could not decode server track: {e}")))?;
+        let duration = source
+            .total_duration()
+            .unwrap_or(Duration::from_secs(duration.into()));
+        let position = seek_position(seconds, duration)?;
+        let output = match &mut self.output {
+            Some(output) => output,
+            None => self.output.insert((self.open_output)()?),
+        };
+        let player = Player::connect_new(&output.0);
+        // Prepare the replacement silently. A missing file, unavailable device
+        // or failed seek must not interrupt the currently playing track.
+        player.pause();
+        player.set_volume(self.volume);
+        player.append(source);
+        if !position.is_zero() {
+            player
+                .try_seek(position)
+                .map_err(|e| Error::InvalidRequest(e.to_string()))?;
+        }
+        if let Some(previous) = self.player.take() {
+            previous.stop();
+        }
+        if !paused {
+            player.play();
+        }
+        self.player = Some(player);
+        self.duration = duration;
+        self.error = None;
+        Ok(())
+    }
+
+    fn advance(&mut self, previous: bool, repeat_current: bool) -> Result<()> {
+        let len = self.queue.len();
+        if len == 0 {
+            return Ok(());
+        }
+        let offset = if repeat_current {
+            0
+        } else if self.shuffle && len > 1 {
+            rand::random_range(1..len)
+        } else if previous {
+            len - 1
+        } else {
+            1
+        };
+        let index = (self.index + offset) % len;
+        self.start(&self.queue[index].clone(), 0.0, false)?;
+        self.index = index;
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if let Some(player) = self.player.take() {
+            player.stop();
+        }
+        self.output.take();
+        self.queue.clear();
+        self.index = 0;
+        self.duration = Duration::ZERO;
+        self.error = None;
+    }
+}
+
+fn seek_position(seconds: f64, duration: Duration) -> Result<Duration> {
+    let position = Duration::try_from_secs_f64(seconds)
+        .map_err(|_| Error::InvalidRequest("Invalid playback position".into()))?;
+    Ok(if duration.is_zero() {
+        position
+    } else {
+        position.min(duration)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{Instant, SystemTime, UNIX_EPOCH},
+    };
+
+    // Two seconds of mono PCM. Opposite signs distinguish the tracks at the mixer.
+    fn wav(sample: i16) -> Vec<u8> {
+        let data = sample.to_le_bytes().repeat(16_000);
+        let size = data.len() as u32;
+        [
+            &b"RIFF"[..],
+            &(36 + size).to_le_bytes(),
+            b"WAVEfmt ",
+            &16_u32.to_le_bytes(),
+            &1_u16.to_le_bytes(),
+            &1_u16.to_le_bytes(),
+            &8000_u32.to_le_bytes(),
+            &16000_u32.to_le_bytes(),
+            &2_u16.to_le_bytes(),
+            &16_u16.to_le_bytes(),
+            b"data",
+            &size.to_le_bytes(),
+            &data,
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn server_mixes_library_files_at_the_requested_volume_and_advances_without_a_controller() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("iroh-fm-mixer-{}-{nanos}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("first.wav"), wav(16_384)).unwrap();
+        fs::write(root.join("second.wav"), wav(-16_384)).unwrap();
+        let library = crate::scan_music_dir(&root).unwrap();
+        let id = |name| {
+            library
+                .tracks
+                .values()
+                .find(|t| t.relative_path == std::path::Path::new(name))
+                .unwrap()
+                .id
+                .clone()
+        };
+        let queue = vec![id("first.wav"), id("second.wav")];
+        let (mixer, mut samples) =
+            rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
+        let mut playback = Playback::new(root.clone(), Arc::new(RwLock::new(library)), move || {
+            Ok((mixer.clone(), ()))
+        });
+        let (send, receive) = mpsc::sync_channel(1);
+        let worker = std::thread::spawn(move || playback.run(receive));
+        let remote = RemotePlayer(send);
+        let play = |queue| Command::Play {
+            queue,
+            index: 0,
+            position: 0.0,
+            paused: false,
+            if_idle: false,
+        };
+
+        assert!(
+            remote
+                .command(play(vec![TrackId("../first.wav".into())]))
+                .is_err()
+        );
+        assert!(remote.command(Command::Volume(1.1)).is_err());
+        remote.command(Command::Volume(0.25)).unwrap();
+        let started = remote.command(play(queue.clone())).unwrap();
+        assert_eq!(started.track_id.as_ref(), queue.first());
+        assert!(started.playing);
+        let joined = remote
+            .command(Command::Play {
+                queue: queue.clone(),
+                index: 1,
+                position: 0.0,
+                paused: true,
+                if_idle: true,
+            })
+            .unwrap();
+        assert_eq!(joined.track_id, started.track_id);
+        assert!(joined.playing);
+        assert!((samples.nth(256).unwrap() - 0.125).abs() < 0.001);
+        remote.command(Command::Volume(0.0)).unwrap();
+        assert_eq!(samples.nth(256), Some(0.0));
+        remote.command(Command::Volume(1.0)).unwrap();
+        assert!(!remote.command(Command::Pause(true)).unwrap().playing);
+        assert_eq!(samples.nth(256), Some(0.0));
+        assert!(remote.command(Command::Pause(false)).unwrap().playing);
+        assert!((samples.nth(256).unwrap() - 0.5).abs() < 0.001);
+
+        // Consume the remainder, then wait for the next track without sending
+        // any RPC, just as a device would with the controller tab closed.
+        samples.by_ref().take(16_000).for_each(drop);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while samples.next().unwrap_or_default() >= 0.0 {
+            assert!(
+                Instant::now() < deadline,
+                "second track never reached the mixer"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            remote.command(Command::State).unwrap().track_id.as_ref(),
+            queue.last()
+        );
+        assert_eq!(
+            remote.command(Command::Previous).unwrap().track_id.as_ref(),
+            queue.first()
+        );
+        let taken = remote.command(Command::TakeQueue).unwrap();
+        assert_eq!(taken.queue, Some(queue));
+        assert!(taken.playing);
+        assert!(remote.command(Command::State).unwrap().track_id.is_none());
+        drop(remote);
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+}

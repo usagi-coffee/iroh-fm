@@ -27,6 +27,7 @@
   import DisconnectIcon from "virtual:icons/ri/logout-box-r-line";
   import RefreshIcon from "virtual:icons/ri/refresh-line";
   import SettingsIcon from "virtual:icons/ri/settings-3-line";
+  import SpeakerIcon from "virtual:icons/ri/speaker-line";
   import StarIcon from "virtual:icons/ri/star-line";
   import MinimizeIcon from "virtual:icons/ri/subtract-line";
   import ConnectingIcon from "virtual:icons/ri/wifi-line";
@@ -190,13 +191,15 @@
 >
   {const path = $derived(page.url.pathname.replace(/\/$/, ""))}
   {const connectionToggleTitle = $derived(
-    App.library.offlineOnly
-      ? "Offline-only mode enabled — use network"
-      : App.connection.info.path_type === "relay"
-        ? "Connected via relay — use cached music only"
-        : App.connection.info.path_type === "direct"
-          ? "Connected directly — use cached music only"
-          : "Connecting — use cached music only",
+    App.player.remote
+      ? "Switch playback to this device before going offline"
+      : App.library.offlineOnly
+        ? "Offline-only mode enabled — use network"
+        : App.connection.info.path_type === "relay"
+          ? "Connected via relay — use cached music only"
+          : App.connection.info.path_type === "direct"
+            ? "Connected directly — use cached music only"
+            : "Connecting — use cached music only",
   )}
   <nav
     {@attach playlistNav(path)}
@@ -309,10 +312,35 @@
         title="Update ready"
         aria-label="Install application update"><RefreshIcon class="text-sm" /></button
       >{/if}
+    {#if App.connection.remotePlaybackAvailable}
+      <button
+        type="button"
+        data-native-keyboard
+        aria-label="Play on server"
+        aria-pressed={Boolean(App.player.remote)}
+        title={App.library.offlineOnly
+          ? "Server playback is unavailable offline"
+          : App.player.remote
+            ? "Switch playback to this device"
+            : "Play on the server's speakers"}
+        disabled={App.library.offlineOnly ||
+          App.library.changingOfflineMode ||
+          App.player.switchingOutput ||
+          App.connection.connecting}
+        onclick={() => App.player.toggleRemote()}
+        class="border-surface0 hover:bg-surface0 grid h-full w-9 place-items-center border-l disabled:opacity-40 {App
+          .player.remote
+          ? 'bg-surface0 text-teal'
+          : 'text-overlay1 hover:text-teal'}"><SpeakerIcon class="text-sm" /></button
+      >
+    {/if}
     <button
       type="button"
       onclick={() => App.library.toggleOfflineOnly()}
-      class="border-surface0 hover:bg-surface0 grid h-full w-9 place-items-center border-l {App
+      disabled={Boolean(App.player.remote) ||
+        App.player.switchingOutput ||
+        App.library.changingOfflineMode}
+      class="border-surface0 hover:bg-surface0 grid h-full w-9 place-items-center border-l disabled:opacity-40 {App
         .library.offlineOnly
         ? 'bg-surface0 text-mauve'
         : 'text-overlay1 hover:text-mauve'}"

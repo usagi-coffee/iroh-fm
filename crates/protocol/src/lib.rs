@@ -198,6 +198,48 @@ pub enum ResolvedId {
     Track(Track),
 }
 
+/// Controls the one shared output on a server started with `--remote`.
+/// Queue entries are library IDs, never paths or URLs. Positions are seconds
+/// and volume is a linear gain from 0 to 1.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub enum RemotePlaybackCommand {
+    State,
+    Play {
+        queue: Vec<TrackId>,
+        index: usize,
+        position: f64,
+        paused: bool,
+        // A handoff into an occupied output joins it instead of interrupting it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        if_idle: bool,
+    },
+    Pause(bool),
+    Seek(f64),
+    Volume(f32),
+    Previous,
+    Next,
+    Repeat(bool),
+    Shuffle(bool),
+    Stop,
+    /// Atomically stop and return the interrupted queue, track and position.
+    TakeQueue,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct RemotePlaybackState {
+    pub track_id: Option<TrackId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue: Option<Vec<TrackId>>,
+    pub playing: bool,
+    pub position: f64,
+    pub duration: f64,
+    pub volume: f32,
+    pub repeat: bool,
+    pub shuffle: bool,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum BackendRequest {
@@ -274,6 +316,15 @@ pub enum BackendRequest {
     OpenStream {
         track_id: TrackId,
     },
+    RemotePlayback(RemotePlaybackCommand),
+}
+
+impl BackendRequest {
+    /// A lost reply does not mean the player did not already advance or start
+    /// a track. Reconnecting clients must not replay these controls.
+    pub fn changes_remote_playback(&self) -> bool {
+        matches!(self, Self::RemotePlayback(command) if !matches!(command, RemotePlaybackCommand::State))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -286,6 +337,8 @@ pub struct LibrarySummary {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct LibrarySnapshot {
     pub revision: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_playback: bool,
     pub summary: LibrarySummary,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
@@ -302,6 +355,8 @@ pub enum BackendResponse {
     LibrarySnapshot(LibrarySnapshot),
     LibraryNotModified {
         revision: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        remote_playback: bool,
     },
     Empty,
     Artists(Vec<Artist>),
@@ -322,6 +377,7 @@ pub enum BackendResponse {
         tracks: Vec<Track>,
     },
     Stream(StreamDescriptor),
+    RemotePlayback(RemotePlaybackState),
 }
 
 #[cfg(test)]
@@ -552,6 +608,7 @@ mod tests {
 
         let response = BackendResponse::LibraryNotModified {
             revision: "library-v1-deadbeef".to_string(),
+            remote_playback: false,
         };
         assert_eq!(
             serde_json::to_value(response).unwrap(),

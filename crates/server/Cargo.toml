@@ -14,8 +14,10 @@ fst = "0.4.7"
 md5.workspace = true
 notify.workspace = true
 protocol = { path = "../protocol" }
+rand = "0.10"
 rayon.workspace = true
 reqwest.workspace = true
+rodio = { version = "0.22.2", default-features = false, features = ["playback", "mp3", "mp4", "flac", "vorbis", "wav"] }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

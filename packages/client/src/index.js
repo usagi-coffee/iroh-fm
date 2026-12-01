@@ -12,6 +12,8 @@ import {
 } from "./protocol.js";
 import { exportMaxBytes, trackDownload, validateTrackSize } from "./track-export.js";
 
+export { ServerPlayback } from "./protocol.js";
+
 let modulePromise;
 const COVER_CACHE_NAME = "iroh-fm-cover-art-v2";
 const COVER_CACHE_ORIGIN = "https://cover-cache.iroh-fm.invalid";
@@ -363,10 +365,11 @@ export class MusicClient {
    * @param {{id: string}} track
    * @param {Array<{id: string}>} queue
    * @param {(received: number, total: number) => void} [onProgress]
+   * @param {{position: number, paused: boolean}} [start]
    */
-  async playNative(track, queue, onProgress = () => {}) {
+  async playNative(track, queue, onProgress = () => {}, start) {
     if (typeof this.inner.playNativeBytes !== "function")
-      return this.inner.playNative(track, queue);
+      return this.inner.playNative(track, queue, start);
     const cached = await this.cachedTrack(track.id);
     const blob = cached?.blob ?? (await this.downloadTrackBlob(track.id, onProgress));
     if (!cached) await this.rememberTrackBlob(track.id, blob);
@@ -375,6 +378,7 @@ export class MusicClient {
       track,
       queue,
       new Uint8Array(await blob.arrayBuffer()),
+      start,
     );
     state.transfers = {
       ...state.transfers,

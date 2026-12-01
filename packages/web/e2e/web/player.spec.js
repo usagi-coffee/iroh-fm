@@ -118,6 +118,57 @@ test("gives lower volumes more slider range", async ({ page }, testInfo) => {
   await expect(volume).toHaveValue("0.5");
 });
 
+test("hands playback to the server speakers and back without sharing device volume", async ({
+  page,
+}) => {
+  const output = page.getByRole("button", { name: "Play on server" });
+  await expect(output).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem("iroh-fm-e2e-remote", "true"));
+  await page.reload();
+  await expect(output).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: /use cached music only/ }).click();
+  await expect(output).toBeDisabled();
+  await page.getByRole("button", { name: /use network/ }).click();
+  await expect(output).toBeEnabled();
+
+  const localVolume = page.getByRole("slider", { name: "Volume", exact: true });
+  if (await localVolume.isVisible()) await localVolume.fill("0.6");
+  const saved = await page.evaluate(() => localStorage.getItem("iroh-fm-volume"));
+  await page.getByRole("button", { name: "Play First Light" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
+  await output.click();
+  await expect(output).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /before going offline/ })).toBeDisabled();
+  const server = () => page.evaluate(() => globalThis.__IROH_FM_E2E_SERVER_PLAYER__);
+  await expect.poll(server).toMatchObject({
+    track_id: "track-1",
+    playing: true,
+    queue: ["track-1", "track-2", "track-3"],
+  });
+  await expect(page.locator("audio")).toHaveCount(0);
+  const volume = page.getByRole("slider", { name: "Server volume" });
+  await volume.fill("0.5");
+  await expect.poll(async () => (await server()).volume).toBe(0.25);
+  expect(await page.evaluate(() => localStorage.getItem("iroh-fm-volume"))).toBe(saved);
+
+  await page.getByRole("button", { name: "Play Quiet Harbor" }).click();
+  await expect.poll(server).toMatchObject({ track_id: "track-3", playing: true });
+  await page.getByRole("button", { name: "Previous track" }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const seek = page.getByRole("slider", { name: "Playback position" });
+  await seek.fill("6");
+  await expect.poll(server).toMatchObject({ track_id: "track-2", playing: false, position: 6 });
+  await output.click();
+  await expect(output).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(server).toMatchObject({ track_id: null, playing: false });
+  await expect(
+    page.locator("footer").getByTitle("Show currently playing track").first(),
+  ).toHaveText("Nebula Drift");
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeEnabled();
+  await expect(seek).toHaveValue("6");
+  if (await localVolume.isVisible()) await expect(localVolume).toHaveValue("0.6");
+});
+
 test("filters tracks by title", async ({ page }) => {
   await page.getByPlaceholder("Filter artist, title, album…").fill("nebula");
   await expect(page).toHaveURL(/\/tracks\?query=nebula$/);

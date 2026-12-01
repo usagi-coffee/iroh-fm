@@ -116,6 +116,7 @@ fn parse_config(
     args: impl Iterator<Item = String>,
 ) -> server::Result<(ServerConfig, IrohConfig, Option<u16>)> {
     let mut music_dir: Option<std::path::PathBuf> = None;
+    let mut remote = false;
     let mut iroh = IrohConfig::default();
     let mut port = None;
     let mut args = args.peekable();
@@ -123,6 +124,7 @@ fn parse_config(
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--music-dir" => music_dir = args.next().map(Into::into),
+            "--remote" => remote = true,
             "--secret" => iroh.secret = Some(args.next().ok_or_else(missing_value)?),
             "--relay" => iroh.relay = Some(args.next().ok_or_else(missing_value)?),
             "--port" => {
@@ -146,7 +148,9 @@ fn parse_config(
     let music_dir = music_dir.ok_or_else(|| {
         server::Error::InvalidRequest("expected --music-dir /path/to/music".to_string())
     })?;
-    Ok((ServerConfig::new(music_dir), iroh, port))
+    let mut config = ServerConfig::new(music_dir);
+    config.remote = remote;
+    Ok((config, iroh, port))
 }
 
 fn parse_udp_port(value: &str) -> server::Result<u16> {
@@ -167,13 +171,27 @@ fn print_usage() {
     println!("  server --ipadic-license");
     println!("  server --jmdict-license");
     println!(
-        "  server --music-dir /path/to/music [--secret <secret-key>] [--relay <relay-url>] [--port <udp-port>] [--peer <endpoint-id> ...]"
+        "  server --music-dir /path/to/music [--remote] [--secret <secret-key>] [--relay <relay-url>] [--port <udp-port>] [--peer <endpoint-id> ...]"
     );
+    println!("  --remote  Allow connected clients to play music on the server's audio output.");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_playback_is_opt_in() {
+        for remote in [false, true] {
+            let args = ["--music-dir", "/music"]
+                .into_iter()
+                .chain(remote.then_some("--remote"));
+            assert_eq!(
+                parse_config(args.map(str::to_string)).unwrap().0.remote,
+                remote
+            );
+        }
+    }
 
     #[test]
     fn tickets_preserve_lan_addresses_before_and_after_relay_discovery() {

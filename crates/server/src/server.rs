@@ -18,6 +18,7 @@ use crate::config::ServerConfig;
 use crate::error::{Error, Result};
 use crate::index::{CoverArtSource, LibraryIndex};
 use crate::lyrics::LyricsService;
+use crate::playback::RemotePlayer;
 use crate::scanner::{legacy_id, scan_music_dir};
 use protocol::{
     AlbumId, ArtistId, BackendRequest, BackendResponse, CoverArtBytes, CoverArtId, Playlist,
@@ -119,6 +120,7 @@ pub struct MusicServer {
     state_db: std::sync::Mutex<Connection>,
     cover_thumbnail_cache: std::sync::Mutex<CoverThumbnailCache>,
     lyrics: LyricsService,
+    remote_player: Option<RemotePlayer>,
     _watcher: RecommendedWatcher,
     _watch_task: JoinHandle<()>,
 }
@@ -131,6 +133,10 @@ impl MusicServer {
         let (watcher, watch_task) =
             spawn_library_watcher(config.music_dir.clone(), Arc::clone(&library))?;
         let lyrics = LyricsService::new(&config, Arc::clone(&library))?;
+        let remote_player = config
+            .remote
+            .then(|| RemotePlayer::new(config.music_dir.clone(), Arc::clone(&library)))
+            .transpose()?;
 
         Ok(Self {
             config,
@@ -140,6 +146,7 @@ impl MusicServer {
                 COVER_THUMBNAIL_CACHE_MAX_BYTES,
             )),
             lyrics,
+            remote_player,
             _watcher: watcher,
             _watch_task: watch_task,
         })
@@ -172,9 +179,11 @@ impl MusicServer {
                     track_count: library.track_count(),
                 }))
             }
-            BackendRequest::GetLibrarySnapshot { if_revision } => {
-                Ok(library_snapshot_response(&library, if_revision.as_deref()))
-            }
+            BackendRequest::GetLibrarySnapshot { if_revision } => Ok(library_snapshot_response(
+                &library,
+                if_revision.as_deref(),
+                self.remote_player.is_some(),
+            )),
             BackendRequest::ListArtists => Ok(BackendResponse::Artists(
                 library.artists.values().cloned().collect(),
             )),
@@ -244,6 +253,15 @@ impl MusicServer {
             BackendRequest::ResolveId { id } => Self::resolve_id(&library, id),
             BackendRequest::Search { query } => Self::search(&library, query),
             BackendRequest::OpenStream { track_id } => self.open_stream(&library, track_id),
+            BackendRequest::RemotePlayback(command) => {
+                drop(library);
+                let player = self.remote_player.as_ref().ok_or_else(|| {
+                    Error::InvalidRequest(
+                        "Server playback is disabled (start with --remote to enable it)".into(),
+                    )
+                })?;
+                Ok(BackendResponse::RemotePlayback(player.command(command)?))
+            }
         }
     }
 
@@ -829,13 +847,21 @@ impl MusicServer {
     }
 }
 
-fn library_snapshot_response(library: &LibraryIndex, if_revision: Option<&str>) -> BackendResponse {
+fn library_snapshot_response(
+    library: &LibraryIndex,
+    if_revision: Option<&str>,
+    remote_playback: bool,
+) -> BackendResponse {
     if if_revision == Some(library.revision()) {
         BackendResponse::LibraryNotModified {
             revision: library.revision().to_string(),
+            remote_playback,
         }
     } else {
-        BackendResponse::LibrarySnapshot(library.snapshot())
+        BackendResponse::LibrarySnapshot(protocol::LibrarySnapshot {
+            remote_playback,
+            ..library.snapshot()
+        })
     }
 }
 
@@ -1243,18 +1269,45 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn only_an_opted_in_server_exposes_shared_playback() {
+        use protocol::RemotePlaybackCommand::{State, Volume};
+
+        let root = std::env::temp_dir().join(format!("iroh-fm-remote-{}", new_playlist_id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut config = ServerConfig::new(&root);
+        for enabled in [false, true] {
+            config.remote = enabled;
+            let server = MusicServer::load(config.clone()).unwrap();
+            let response =
+                server.handle_for_identity(BackendRequest::RemotePlayback(Volume(0.25)), Some("a"));
+            if enabled {
+                response.unwrap();
+                let state = server
+                    .handle_for_identity(BackendRequest::RemotePlayback(State), Some("b"))
+                    .unwrap();
+                assert!(
+                    matches!(state, BackendResponse::RemotePlayback(state) if state.volume == 0.25 && state.track_id.is_none())
+                );
+            } else {
+                assert!(response.unwrap_err().to_string().contains("--remote"));
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn library_snapshot_is_conditional_on_the_content_revision() {
         let library = LibraryIndex::default();
         let revision = library.revision().to_string();
 
         assert!(matches!(
-            library_snapshot_response(&library, Some(&revision)),
-            BackendResponse::LibraryNotModified { revision: returned } if returned == revision
+            library_snapshot_response(&library, Some(&revision), true),
+            BackendResponse::LibraryNotModified { revision: returned, remote_playback: true } if returned == revision
         ));
         assert!(matches!(
-            library_snapshot_response(&library, Some("stale")),
-            BackendResponse::LibrarySnapshot(snapshot) if snapshot.revision == revision
+            library_snapshot_response(&library, Some("stale"), true),
+            BackendResponse::LibrarySnapshot(snapshot) if snapshot.revision == revision && snapshot.remote_playback
         ));
     }
 

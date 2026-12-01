@@ -485,8 +485,9 @@ export class NativeMusicClient {
    * @param {NativeQueueTrack} track
    * @param {NativeQueueTrack[]} queue
    * @param {(received: number, total: number) => void} [_onProgress]
+   * @param {{position: number, paused: boolean}} [start]
    */
-  async playNative(track, queue, _onProgress = () => {}) {
+  async playNative(track, queue, _onProgress = () => {}, start) {
     const reuseQueue = queue === this.nativeQueueSource && this.nativeQueueIds.includes(track.id);
     const nativeQueue = reuseQueue ? [] : nativeQueueWindow(track, queue);
     const queueIds = reuseQueue ? this.nativeQueueIds : nativeQueue.map(({ id }) => id);
@@ -494,6 +495,7 @@ export class NativeMusicClient {
     const payload = {
       handle: this.handle,
       trackId: track.id,
+      ...start,
       ...(queueChanged
         ? {
             queue: this.compactQueue

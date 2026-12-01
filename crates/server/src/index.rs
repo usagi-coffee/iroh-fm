@@ -51,6 +51,7 @@ impl LibraryIndex {
     pub fn snapshot(&self) -> LibrarySnapshot {
         LibrarySnapshot {
             revision: self.revision.clone(),
+            remote_playback: false,
             summary: LibrarySummary {
                 artist_count: self.artist_count(),
                 album_count: self.album_count(),

@@ -17,8 +17,8 @@ class AndroidMusicClient extends NativeFixtureClient {
     return super.connectionInfo();
   }
 
-  async playNative(track, queue, onProgress) {
-    const state = await super.playNative(track, queue, onProgress);
+  async playNative(track, queue, onProgress, start) {
+    const state = await super.playNative(track, queue, onProgress, start);
     const nextId = this.queue[(this.currentIndex + 1) % this.queue.length];
     if (nextId && localStorage.getItem("e2e-stale-native-state")) {
       const staleState = {

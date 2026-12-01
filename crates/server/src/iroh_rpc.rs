@@ -105,6 +105,7 @@ impl RemoteClient {
                 self.log_connection_path_if_changed(&conn, "request").await;
                 Ok(response)
             }
+            Err(error) if request.changes_remote_playback() => Err(error),
             Err(error) => {
                 eprintln!(
                     "[server-rpc-client] request failed kind={} error={error}; reconnecting once",
@@ -403,7 +404,18 @@ async fn handle_rpc_stream(
             send.finish()?;
         }
         other => {
-            let response = match server.handle_for_identity(other, Some(&remote_identity)) {
+            // Opening an audio device or seeking a decoder can block. Keep it
+            // off the I/O executor that serves other peers and audio streams.
+            let result = if matches!(other, BackendRequest::RemotePlayback(_)) {
+                tokio::task::spawn_blocking(move || {
+                    server.handle_for_identity(other, Some(&remote_identity))
+                })
+                .await
+                .map_err(std::io::Error::other)?
+            } else {
+                server.handle_for_identity(other, Some(&remote_identity))
+            };
+            let response = match result {
                 Ok(response) => response,
                 Err(error) => {
                     eprintln!("[server-rpc] request failed: {error}");
@@ -564,6 +576,7 @@ fn request_name(request: &BackendRequest) -> &'static str {
         BackendRequest::ResolveId { .. } => "ResolveId",
         BackendRequest::Search { .. } => "Search",
         BackendRequest::OpenStream { .. } => "OpenStream",
+        BackendRequest::RemotePlayback(_) => "RemotePlayback",
     }
 }
 

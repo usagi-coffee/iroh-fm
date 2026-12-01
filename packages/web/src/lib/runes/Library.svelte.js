@@ -22,6 +22,7 @@ export class Library {
   /** @type {import('@iroh-fm/client/types').Playlist[]} */
   playlists = $state.raw([]);
   offlineOnly = $state(false);
+  changingOfflineMode = $state(false);
   #titleFilter = $state(
     typeof window === "undefined" ? "" : (localStorage.getItem(TITLE_FILTER_KEY) ?? ""),
   );
@@ -466,21 +467,30 @@ export class Library {
   }
 
   async toggleOfflineOnly() {
-    if (!this.offlineOnly) await this.refreshCachedTracks();
     const client = this.app.connection.client;
-    if (!client) return;
+    if (
+      !client ||
+      this.changingOfflineMode ||
+      this.app.player.remote ||
+      this.app.player.switchingOutput
+    )
+      return;
     const offlineOnly = !this.offlineOnly;
+    this.changingOfflineMode = true;
     try {
+      if (offlineOnly) await this.refreshCachedTracks();
+      if (this.app.connection.client !== client) return;
       await client.setOfflineOnly(offlineOnly);
+      if (this.app.connection.client !== client) return;
+      this.offlineOnly = offlineOnly;
+      if (offlineOnly && this.app.player.currentTrack && !this.app.player.currentTrack.cached)
+        await this.app.player.stop();
     } catch (error) {
       if (this.app.connection.client === client)
         this.app.connection.error = friendlyError(error, "Could not change offline mode.");
-      return;
+    } finally {
+      this.changingOfflineMode = false;
     }
-    if (this.app.connection.client !== client) return;
-    this.offlineOnly = offlineOnly;
-    if (offlineOnly && this.app.player.currentTrack && !this.app.player.currentTrack.cached)
-      this.app.player.stop();
   }
 
   /** @param {Track} track */
