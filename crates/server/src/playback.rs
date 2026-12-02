@@ -1,7 +1,8 @@
 use std::fs::File;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use protocol::{RemotePlaybackCommand as Command, RemotePlaybackState, TrackId};
 use rodio::{
@@ -15,14 +16,25 @@ use crate::{Error, LibraryIndex, RemoteOutput, Result};
 type Request = (Command, mpsc::SyncSender<Result<RemotePlaybackState>>);
 
 impl RemoteOutput {
-    fn open(&self) -> Result<MixerDeviceSink> {
+    fn open(&self, disconnected: Arc<AtomicBool>) -> Result<MixerDeviceSink> {
         let (sink, name) = match self {
             Self::Default => (DeviceSinkBuilder::open_default_sink(), "default"),
             Self::Named(name) => {
                 let device = named_output(name)?;
                 // Try alternate stream formats on this device only, never another output.
-                let sink = DeviceSinkBuilder::from_device(device)
-                    .and_then(|builder| builder.open_sink_or_fallback());
+                let sink = DeviceSinkBuilder::from_device(device).and_then(|builder| {
+                    builder
+                        .with_error_callback(move |error| {
+                            if matches!(
+                                error,
+                                cpal::StreamError::DeviceNotAvailable
+                                    | cpal::StreamError::StreamInvalidated
+                            ) {
+                                disconnected.store(true, Ordering::Relaxed);
+                            }
+                        })
+                        .open_sink_or_fallback()
+                });
                 (sink, name.as_str())
             }
         };
@@ -79,8 +91,8 @@ impl RemotePlayer {
         std::thread::Builder::new()
             .name("server-playback".into())
             .spawn(move || {
-                let mut playback = Playback::new(root, library, || {
-                    let device = output.open()?;
+                let mut playback = Playback::new(root, library, |disconnected| {
+                    let device = output.open(disconnected)?;
                     Ok((device.mixer().clone(), device))
                 });
                 playback.run(receive);
@@ -106,6 +118,11 @@ struct Playback<F, D> {
     // Keep the device alive with its mixer until the queue is stopped.
     output: Option<(Mixer, D)>,
     player: Option<Player>,
+    disconnected: Arc<AtomicBool>,
+    position_base: Duration,
+    observed_position: Duration,
+    last_progress: Instant,
+    reconnect: Option<(Duration, bool)>,
     queue: Vec<TrackId>,
     index: usize,
     duration: Duration,
@@ -115,7 +132,7 @@ struct Playback<F, D> {
     error: Option<String>,
 }
 
-impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
+impl<D, F: FnMut(Arc<AtomicBool>) -> Result<(Mixer, D)>> Playback<F, D> {
     fn new(root: PathBuf, library: Arc<RwLock<LibraryIndex>>, open_output: F) -> Self {
         Self {
             root,
@@ -123,6 +140,11 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
             open_output,
             output: None,
             player: None,
+            disconnected: Arc::default(),
+            position_base: Duration::ZERO,
+            observed_position: Duration::ZERO,
+            last_progress: Instant::now(),
+            reconnect: None,
             queue: Vec::new(),
             index: 0,
             duration: Duration::ZERO,
@@ -135,7 +157,7 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
 
     fn run(&mut self, requests: mpsc::Receiver<Request>) {
         loop {
-            let request = if self.player.as_ref().is_some_and(|p| !p.is_paused()) {
+            let request = if self.reconnect.is_some() || self.player.is_some() {
                 match requests.recv_timeout(Duration::from_millis(100)) {
                     Ok(request) => Some(request),
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -145,6 +167,7 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
                 let Ok(request) = requests.recv() else { return };
                 Some(request)
             };
+            self.recover_output();
             if self.player.as_ref().is_some_and(Player::empty)
                 && let Err(error) = self.advance(false, self.repeat)
             {
@@ -157,10 +180,41 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
         }
     }
 
+    // A disconnected device can stop consuming samples without ending the track.
+    // Keep the queue and retry even after the controller disconnects.
+    fn recover_output(&mut self) {
+        if let Some(player) = &self.player {
+            let position = self.position_base + player.get_pos();
+            if !self.disconnected.load(Ordering::Relaxed) {
+                if player.is_paused() || player.empty() || position != self.observed_position {
+                    self.observed_position = position;
+                    self.last_progress = Instant::now();
+                    return;
+                }
+                if self.last_progress.elapsed() < Duration::from_secs(2) {
+                    return;
+                }
+            }
+            self.reconnect = Some((position, player.is_paused()));
+            self.player.take();
+            self.output.take();
+        }
+        if let Some((position, paused)) = self.reconnect
+            && self.last_progress.elapsed() >= Duration::from_secs(1)
+            && let Some(id) = self.queue.get(self.index).cloned()
+        {
+            self.last_progress = Instant::now();
+            if let Err(error) = self.start(&id, position.as_secs_f64(), paused) {
+                self.error = Some(error.to_string());
+            }
+        }
+    }
+
     fn command(&mut self, command: Command) -> Result<RemotePlaybackState> {
         match command {
             Command::State => {}
-            Command::Play { if_idle: true, .. } if self.player.is_some() => {}
+            Command::Play { if_idle: true, .. }
+                if self.player.is_some() || self.reconnect.is_some() => {}
             Command::Play {
                 queue,
                 index,
@@ -183,6 +237,10 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
                 self.index = index;
             }
             Command::Pause(paused) => {
+                if let Some((_, pending_pause)) = &mut self.reconnect {
+                    *pending_pause = paused;
+                }
+                self.last_progress = Instant::now();
                 if let Some(player) = &self.player {
                     if paused {
                         player.pause()
@@ -193,10 +251,15 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
             }
             Command::Seek(seconds) => {
                 let position = seek_position(seconds, self.duration)?;
-                if let Some(player) = &self.player {
-                    player
-                        .try_seek(position)
-                        .map_err(|e| Error::InvalidRequest(e.to_string()))?;
+                if let Some((pending_position, _)) = &mut self.reconnect {
+                    *pending_position = position;
+                } else if let Some(player) = &self.player {
+                    let paused = player.is_paused();
+                    self.start(
+                        &self.queue[self.index].clone(),
+                        position.as_secs_f64(),
+                        paused,
+                    )?;
                 }
             }
             Command::Volume(volume) => {
@@ -237,7 +300,10 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
             position: self
                 .player
                 .as_ref()
-                .map_or(0.0, |p| p.get_pos().as_secs_f64()),
+                .map(|p| self.position_base + p.get_pos())
+                .or_else(|| self.reconnect.map(|(position, _)| position))
+                .unwrap_or_default()
+                .as_secs_f64(),
             volume: self.volume,
             repeat: self.repeat,
             shuffle: self.shuffle,
@@ -257,15 +323,25 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
                 track.duration_seconds.unwrap_or(0),
             )
         };
-        let source = Decoder::try_from(File::open(path)?)
+        let mut source = Decoder::try_from(File::open(path)?)
             .map_err(|e| Error::InvalidRequest(format!("Could not decode server track: {e}")))?;
         let duration = source
             .total_duration()
             .unwrap_or(Duration::from_secs(duration.into()));
         let position = seek_position(seconds, duration)?;
+        // Seeking on Player waits for the audio callback, which may have disappeared.
+        if !position.is_zero() {
+            source
+                .try_seek(position)
+                .map_err(|e| Error::InvalidRequest(e.to_string()))?;
+        }
         let output = match &mut self.output {
             Some(output) => output,
-            None => self.output.insert((self.open_output)()?),
+            None => {
+                self.disconnected = Arc::default();
+                self.output
+                    .insert((self.open_output)(self.disconnected.clone())?)
+            }
         };
         let player = Player::connect_new(&output.0);
         // Prepare the replacement silently. A missing file, unavailable device
@@ -273,17 +349,16 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
         player.pause();
         player.set_volume(self.volume);
         player.append(source);
-        if !position.is_zero() {
-            player
-                .try_seek(position)
-                .map_err(|e| Error::InvalidRequest(e.to_string()))?;
-        }
         if let Some(previous) = self.player.take() {
             previous.stop();
         }
         if !paused {
             player.play();
         }
+        self.position_base = position;
+        self.observed_position = position;
+        self.last_progress = Instant::now();
+        self.reconnect = None;
         self.player = Some(player);
         self.duration = duration;
         self.error = None;
@@ -315,6 +390,7 @@ impl<D, F: FnMut() -> Result<(Mixer, D)>> Playback<F, D> {
             player.stop();
         }
         self.output.take();
+        self.reconnect = None;
         self.queue.clear();
         self.index = 0;
         self.duration = Duration::ZERO;
@@ -363,6 +439,51 @@ mod tests {
     }
 
     #[test]
+    fn reopens_a_stalled_output_without_a_controller() {
+        let root = std::env::temp_dir().join(format!("iroh-fm-replug-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("song.wav"), wav(1000)).unwrap();
+        let library = crate::scan_music_dir(&root).unwrap();
+        let track = library.tracks.keys().next().unwrap().clone();
+        let (opened, outputs) = mpsc::channel();
+        let mut attempts = 0;
+        let mut playback = Playback::new(root.clone(), Arc::new(RwLock::new(library)), move |_| {
+            attempts += 1;
+            if attempts == 2 {
+                return Err(Error::InvalidRequest("device unplugged".into()));
+            }
+            let (mixer, samples) =
+                rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
+            opened.send(samples).unwrap();
+            Ok((mixer, ()))
+        });
+        let (send, receive) = mpsc::sync_channel(1);
+        let worker = std::thread::spawn(move || playback.run(receive));
+        let remote = RemotePlayer(send);
+        remote
+            .command(Command::Play {
+                queue: vec![track],
+                index: 0,
+                position: 0.0,
+                paused: false,
+                if_idle: false,
+            })
+            .unwrap();
+        let mut stalled = outputs.recv().unwrap();
+        stalled.by_ref().take(2000).for_each(drop);
+        let before = remote.command(Command::State).unwrap().position;
+        assert!(before > 0.0);
+        let mut restored = outputs
+            .recv_timeout(Duration::from_secs(8))
+            .expect("output was never reopened");
+        assert!(remote.command(Command::State).unwrap().position >= before);
+        assert!(restored.by_ref().take(256).any(|s| s > 0.0));
+        drop(remote);
+        worker.join().unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn server_mixes_library_files_at_the_requested_volume_and_advances_without_a_controller() {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -386,7 +507,7 @@ mod tests {
         let queue = vec![id("first.wav"), id("second.wav")];
         let (mixer, mut samples) =
             rodio::mixer::mixer(1.try_into().unwrap(), 8000.try_into().unwrap());
-        let mut playback = Playback::new(root.clone(), Arc::new(RwLock::new(library)), move || {
+        let mut playback = Playback::new(root.clone(), Arc::new(RwLock::new(library)), move |_| {
             Ok((mixer.clone(), ()))
         });
         let (send, receive) = mpsc::sync_channel(1);
