@@ -17,32 +17,51 @@ type Request = (Command, mpsc::SyncSender<Result<RemotePlaybackState>>);
 
 impl RemoteOutput {
     fn open(&self, disconnected: Arc<AtomicBool>) -> Result<MixerDeviceSink> {
-        let (sink, name) = match self {
-            Self::Default => (DeviceSinkBuilder::open_default_sink(), "default"),
-            Self::Named(name) => {
-                let device = named_output(name)?;
-                // Try alternate stream formats on this device only, never another output.
-                let sink = DeviceSinkBuilder::from_device(device).and_then(|builder| {
-                    builder
-                        .with_error_callback(move |error| {
-                            if matches!(
-                                error,
-                                cpal::StreamError::DeviceNotAvailable
-                                    | cpal::StreamError::StreamInvalidated
-                            ) {
-                                disconnected.store(true, Ordering::Relaxed);
-                            }
-                        })
-                        .open_sink_or_fallback()
-                });
-                (sink, name.as_str())
-            }
+        let callback = stream_error_callback(disconnected);
+        let open_device = |device| {
+            DeviceSinkBuilder::from_device(device)?
+                .with_error_callback(callback.clone())
+                .open_sink_or_fallback()
         };
-        sink.map_err(|error| {
+        let (sink, name) = match self {
+            Self::Default => {
+                let sink = DeviceSinkBuilder::from_default_device()
+                    .and_then(|builder| builder.with_error_callback(callback.clone()).open_stream())
+                    .or_else(|original_error| {
+                        cpal::default_host()
+                            .output_devices()
+                            .ok()
+                            .and_then(|devices| {
+                                devices
+                                    .filter(|device| {
+                                        device.description().is_ok_and(|desc| {
+                                            desc.driver().is_some_and(|driver| driver != "null")
+                                        })
+                                    })
+                                    .find_map(|device| open_device(device).ok())
+                            })
+                            .ok_or(original_error)
+                    });
+                (sink, "default")
+            }
+            Self::Named(name) => (open_device(named_output(name)?), name.as_str()),
+        };
+        let mut sink = sink.map_err(|error| {
             Error::InvalidRequest(format!(
                 "Could not open server audio output {name:?}: {error}"
             ))
-        })
+        })?;
+        sink.log_on_drop(false);
+        Ok(sink)
+    }
+}
+
+fn stream_error_callback(disconnected: Arc<AtomicBool>) -> impl FnMut(cpal::StreamError) + Clone {
+    move |error| {
+        // The backend can report the same poll failure continuously until the stream is dropped.
+        if !matches!(error, cpal::StreamError::BufferUnderrun) {
+            disconnected.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -411,6 +430,21 @@ fn seek_position(seconds: f64, duration: Duration) -> Result<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_errors_request_output_recovery() {
+        let disconnected = Arc::new(AtomicBool::new(false));
+        let mut callback = stream_error_callback(disconnected.clone());
+        callback(cpal::StreamError::BufferUnderrun);
+        assert!(!disconnected.load(Ordering::Relaxed));
+        callback(
+            cpal::BackendSpecificError {
+                description: "`alsa::poll()` returned POLLERR".into(),
+            }
+            .into(),
+        );
+        assert!(disconnected.load(Ordering::Relaxed));
+    }
     use std::{
         fs,
         time::{Instant, SystemTime, UNIX_EPOCH},
