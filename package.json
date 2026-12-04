@@ -37,7 +37,7 @@
       "@sveltejs/kit": "^3.0.0",
       "@sveltejs/vite-plugin-svelte": "^7.3.1",
       "@tailwindcss/vite": "^4.3.3",
-      "svelte": "https://pkg.pr.new/svelte@18558",
+      "svelte": "^5.60.2",
       "svelte-check": "^4.7.6",
       "tailwindcss": "^4.3.3",
       "unplugin-icons": "^24.0.0",

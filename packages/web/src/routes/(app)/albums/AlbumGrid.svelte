@@ -143,15 +143,17 @@
 
   /** @param {HTMLElement} host */
   function focusRequestedAlbum(host) {
-    if (!requestedAlbumId) {
+    const albumId = requestedAlbumId;
+    if (!albumId) {
       focusedAlbumPosition = "";
       return;
     }
     const rowIndex = requestedRowIndex;
     if (rowIndex < 0) return;
-    const position = `${focusRequest}:${requestedAlbumId}:${columns}:${rowIndex}`;
+    const position = `${focusRequest}:${albumId}:${columns}:${rowIndex}`;
     if (position === focusedAlbumPosition) return;
-    focusedAlbumPosition = position;
+    // Reattachment can cancel a pending frame. Only remember completed scrolls.
+    focusedAlbumPosition = "";
     let attempts = 60;
     let cancelled = false;
     let positioned = false;
@@ -169,8 +171,11 @@
         frame = requestAnimationFrame(center);
         return;
       }
-      const target = host.querySelector(`[data-album-id="${CSS.escape(requestedAlbumId)}"]`);
-      if (target instanceof HTMLElement) return;
+      const target = host.querySelector(`[data-album-id="${CSS.escape(albumId)}"]`);
+      if (target instanceof HTMLElement) {
+        focusedAlbumPosition = position;
+        return;
+      }
       positioned = false;
       frame = requestAnimationFrame(center);
     };
