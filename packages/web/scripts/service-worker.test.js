@@ -56,6 +56,10 @@ function worker(storage, offline = false, base = "") {
       }
     },
     caches,
+    async fetch() {
+      if (offline) throw new Error("network unavailable");
+      return new Response("font bytes", { headers: { "content-type": "font/woff2" } });
+    },
     console: { info() {}, error() {} },
     self: {
       location: new URL(`https://app.test${base}/service-worker.js`),
@@ -78,15 +82,21 @@ function worker(storage, offline = false, base = "") {
       });
       return pending;
     },
-    navigate() {
+    async request(path, { mode = "cors", destination = "" } = {}) {
       let pending;
+      const writes = [];
       handlers.get("fetch")({
-        request: { method: "GET", url: `https://app.test${base}/tracks`, mode: "navigate" },
+        request: { method: "GET", url: `https://app.test${base}${path}`, mode, destination },
         respondWith(promise) {
           pending = promise;
         },
+        waitUntil(promise) {
+          writes.push(promise);
+        },
       });
-      return pending;
+      const response = await pending;
+      await Promise.all(writes);
+      return response;
     },
   };
 }
@@ -95,7 +105,7 @@ test("reinstalling the same build offline preserves the installed shell", async 
   const storage = new Map();
   await worker(storage).install();
   await worker(storage, true).install();
-  const response = await worker(storage, true).navigate();
+  const response = await worker(storage, true).request("/tracks", { mode: "navigate" });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), html);
 });
@@ -122,7 +132,19 @@ test("manifest assets and offline navigation respect the deployment base path", 
   assert.ok(shell.has("/music/pwa-icon-192.png"));
   assert.ok([...shell.keys()].every((path) => path.startsWith("/music/")));
   await worker(storage, true, "/music").install();
-  const response = await worker(storage, true, "/music").navigate();
+  const response = await worker(storage, true, "/music").request("/tracks", { mode: "navigate" });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), html.replaceAll("/_app/", "/music/_app/"));
+});
+
+test("optional fonts are cached on first use, not during shell installation", async () => {
+  const storage = new Map();
+  const online = worker(storage, false, "/music");
+  const offline = worker(storage, true, "/music");
+  const path = "/fonts/furifont-0.7.0/FurifontSans-Regular.woff2";
+  const options = { destination: "font" };
+  await online.install();
+  assert.equal((await offline.request(path, options)).status, 503);
+  assert.equal(await (await online.request(path, options)).text(), "font bytes");
+  assert.equal(await (await offline.request(path, options)).text(), "font bytes");
 });

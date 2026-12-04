@@ -8,7 +8,7 @@ const COVER_SVG =
 export const tracks = [
   track("track-1", "First Light", "Aurora Unit", 1),
   track("track-2", "Nebula Drift", "Aurora Unit", 2),
-  track("track-3", "Quiet Harbor", "Coastal Signal", 3),
+  track("track-3", "静かな港 (Quiet Harbor)", "Coastal Signal", 3),
 ];
 
 export const album = {

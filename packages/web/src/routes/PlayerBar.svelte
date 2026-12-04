@@ -165,6 +165,7 @@
           {#if track}<button
               type="button"
               onclick={() => App.library.focusTrack(track)}
+              class:title-readings={App.titleFurigana && /\p{Script=Han}/u.test(track.title)}
               class="hover:text-mauve block max-w-full truncate text-left text-xs font-semibold transition"
               title="Show currently playing track">{track.title}</button
             >{:else}<p class="truncate text-xs font-semibold">Nothing playing</p>{/if}
@@ -242,3 +243,18 @@
     ></audio>
   {/if}
 </div>
+
+<style>
+  @font-face {
+    font-family: "Furifont Sans";
+    src: url("/fonts/furifont-0.7.0/FurifontSans-Regular.woff2") format("woff2");
+    font-display: swap;
+    unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+20000-2FA1F, U+30000-3347F;
+  }
+
+  .title-readings {
+    font-family: "Furifont Sans", var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+</style>

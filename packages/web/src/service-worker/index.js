@@ -154,7 +154,22 @@ self.addEventListener("fetch", (event) => {
           new Response("The offline application shell is unavailable.", { status: 503 })
         );
       }
-      return (await cache.match(event.request, { ignoreSearch: true })) ?? fetch(event.request);
+      const cached = await cache.match(event.request, { ignoreSearch: true });
+      if (cached) return cached;
+      const response = await fetch(event.request);
+      // Optional fonts are large: cache them for offline use only when the page requests one.
+      if (
+        event.request.destination === "font" &&
+        url.pathname.startsWith(scoped("/fonts/")) &&
+        response.ok
+      ) {
+        event.waitUntil(
+          cache
+            .put(event.request, response.clone())
+            .catch((error) => logError("font:cache-failed", error, { url: event.request.url })),
+        );
+      }
+      return response;
     })().catch((error) => {
       logError("fetch:failed", error, { url: event.request.url });
       return new Response("This resource is unavailable offline.", { status: 503 });

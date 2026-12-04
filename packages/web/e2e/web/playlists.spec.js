@@ -56,7 +56,7 @@ test("shares title exclusions with starred tracks and playlists without removing
   await page.getByRole("button", { name: "Next track" }).click();
   await expect(
     page.locator("footer").getByTitle("Show currently playing track").first(),
-  ).toHaveText("Quiet Harbor");
+  ).toHaveText("静かな港 (Quiet Harbor)");
 
   await filter.click();
   await page.getByRole("button", { name: "CLEAR ALL" }).click();

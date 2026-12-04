@@ -246,6 +246,28 @@
         </p>
       </div>
 
+      <section aria-labelledby="now-playing-title">
+        <p
+          id="now-playing-title"
+          class="text-4xs text-overlay0 font-mono tracking-[.14em] uppercase"
+        >
+          Now playing
+        </p>
+        <label class="text-subtext0 mt-2 flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            bind:checked={App.titleFurigana}
+            aria-describedby="title-readings-help"
+            class="accent-mauve"
+          />
+          Show Japanese readings on the now-playing title
+        </label>
+        <p id="title-readings-help" class="text-3xs text-overlay0 mt-1.5 leading-4">
+          Saved on this device immediately. Furifont downloads on the first title with kanji (6.2
+          MiB). Lyrics use their own settings.
+        </p>
+      </section>
+
       <section aria-labelledby="storage-title">
         <div class="flex items-center justify-between gap-3">
           <div>

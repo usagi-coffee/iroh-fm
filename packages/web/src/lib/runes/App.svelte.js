@@ -7,10 +7,21 @@ export class Application {
   library = new Library(this);
   player = new Player(this);
   starredKey = $state("");
+  #titleFurigana = $state(false);
   #lyricsFurigana = $state(false);
   #lyricsMeanings = $state(false);
   identityInitialized = false;
   initialized = false;
+
+  get titleFurigana() {
+    return this.#titleFurigana;
+  }
+
+  /** @param {boolean} value */
+  set titleFurigana(value) {
+    this.#titleFurigana = value;
+    localStorage.setItem("iroh-fm-title-furigana", String(value));
+  }
 
   get lyricsFurigana() {
     return this.#lyricsFurigana;
@@ -35,6 +46,7 @@ export class Application {
   async prepareIdentity() {
     if (this.identityInitialized) return;
     // Local display preferences are shared across tracks, servers and identities.
+    this.#titleFurigana = localStorage.getItem("iroh-fm-title-furigana") === "true";
     this.#lyricsFurigana = localStorage.getItem("iroh-fm-lyrics-furigana") === "true";
     this.#lyricsMeanings = localStorage.getItem("iroh-fm-lyrics-meanings") === "true";
     await this.connection.prepareIdentity();

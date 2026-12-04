@@ -1,0 +1,8 @@
+Furifont Sans Regular (hiragana), v0.7.0
+Source: https://github.com/antfu/furifont/releases/tag/v0.7.0
+
+FurifontSans-Regular.woff2 is the unmodified upstream release asset.
+SHA-256: 22420b1b8a2831b52a2f13b60771d7c78a03cf486c4c20d23c2d8cdb6b7e5b83
+
+See OFL.txt for the font license and DATA-LICENSE.md for the reading rules
+and their sources.

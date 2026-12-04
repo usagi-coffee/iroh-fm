@@ -24,6 +24,62 @@ test("plays tracks and navigates forward and backward", async ({ page }) => {
   ).toHaveText("First Light");
 });
 
+test("Japanese title readings are opt-in, local, and limited to the now-playing title", async ({
+  page,
+}) => {
+  const name = "静かな港 (Quiet Harbor)";
+  const title = page.locator("footer").getByRole("button", { name, exact: true });
+  const settings = page.getByRole("link", { name: "Connection settings" });
+  const toggle = page.getByRole("checkbox", {
+    name: "Show Japanese readings on the now-playing title",
+  });
+  const font = /\/FurifontSans-Regular\.woff2$/;
+  let fontRequests = 0;
+  page.on("request", (request) => {
+    if (font.test(request.url())) fontRequests++;
+  });
+
+  await page.getByRole("button", { name: `Play ${name}` }).click();
+  await expect(title).not.toHaveCSS("font-family", /Furifont/);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await settings.click();
+  await expect(toggle).not.toBeChecked();
+  expect(fontRequests).toBe(0);
+
+  const download = page.waitForResponse(font);
+  await toggle.check();
+  expect((await download).ok()).toBe(true);
+  await expect(title).toHaveCSS("font-family", /Furifont Sans/);
+  await expect(title).toHaveText(name);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        return document.fonts.check('16px "Furifont Sans"', "港");
+      }),
+    )
+    .toBe(true);
+  await page.getByRole("link", { name: "Close settings" }).click();
+  await expect(page.getByRole("row").getByText(name, { exact: true })).not.toHaveCSS(
+    "font-family",
+    /Furifont/,
+  );
+  await expect(page.locator("footer").getByRole("button", { name: "Test Signals" })).not.toHaveCSS(
+    "font-family",
+    /Furifont/,
+  );
+
+  await settings.click();
+  await toggle.uncheck();
+  await expect(title).not.toHaveCSS("font-family", /Furifont/);
+  await toggle.check();
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+});
+
 test("keeps the new album selected when an older Desktop state arrives", async ({
   page,
 }, testInfo) => {
