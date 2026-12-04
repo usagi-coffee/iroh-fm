@@ -8,7 +8,7 @@ use protocol::{AnnotatedLyrics, LyricReading, LyricsStatus, TrackLyrics};
 
 // Bump when the dictionary, segmentation, conversion or offset rules change.
 pub(crate) const VERSION: &str = concat!(
-    "lindera-6.2.0-ipadic-2.7.0-20250920-jmdict-",
+    "lindera-7.3.0-ipadic-2.7.0-20250920-jmdict-",
     env!("JMDICT_RELEASE"),
     "-",
     env!("JMDICT_SHA256"),

@@ -17,25 +17,27 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      WASM_BINDGEN_VERSION: "0.2.130"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Restore WASM build tools
         id: wasm-tools-cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: .ci-tools
-          key: web-wasm-tools-v2-${{ runner.os }}-${{ runner.arch }}-bindgen-0.2.125
+          key: web-wasm-tools-v2-${{ runner.os }}-${{ runner.arch }}-bindgen-${{ env.WASM_BINDGEN_VERSION }}
 
       - name: Validate cached WASM build tools
         id: wasm-tools
         run: |
           if [ -x .ci-tools/bin/wasm-bindgen ] && \
             [ -x .ci-tools/bin/wasm-opt ] && \
-            .ci-tools/bin/wasm-bindgen --version | grep --fixed-strings --line-regexp 'wasm-bindgen 0.2.125' >/dev/null && \
+            .ci-tools/bin/wasm-bindgen --version | grep --fixed-strings --line-regexp "wasm-bindgen $WASM_BINDGEN_VERSION" >/dev/null && \
             LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.ci-tools/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
               .ci-tools/bin/wasm-opt --version >/dev/null; then
             echo "cache-valid=true" >> "$GITHUB_OUTPUT"
@@ -66,7 +68,7 @@ jobs:
         if: steps.wasm-tools.outputs.cache-valid != 'true'
         run: |
           mkdir -p .ci-tools/bin .ci-tools/lib
-          cargo install wasm-bindgen-cli --version 0.2.125 --locked
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
           sudo apt-get update
           sudo apt-get install --yes binaryen
           cp "$(command -v wasm-bindgen)" .ci-tools/bin/wasm-bindgen

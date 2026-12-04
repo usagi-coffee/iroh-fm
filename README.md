@@ -110,7 +110,7 @@ To run the web player locally:
 
 ```fish
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.125 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 bun install
 bun run dev
 ```

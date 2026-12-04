@@ -8,12 +8,12 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 client = { path = "../client" }
 iroh.workspace = true
 iroh-dns.workspace = true
 iroh-tickets.workspace = true
-jni = "0.21"
+jni = "0.22"
 protocol = { path = "../protocol" }
 serde.workspace = true
 serde_json.workspace = true

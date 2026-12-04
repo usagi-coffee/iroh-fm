@@ -11,12 +11,12 @@ The connection screen also accepts an optional client secret. This keeps the bro
 - Bun
 - Node.js 22.17 or newer
 - Rust with the `wasm32-unknown-unknown` target
-- `wasm-bindgen-cli` 0.2.125
+- `wasm-bindgen-cli` 0.2.130
 - `wasm-opt` from Binaryen
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.125 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
 ## Development

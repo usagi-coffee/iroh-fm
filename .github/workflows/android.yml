@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NDK_VERSION: "28.2.13676358"
+  NDK_VERSION: "30.0.16248370"
   EXPECTED_RELEASE_SHA256: "B4:39:05:72:C0:38:D1:68:0B:74:48:BC:F7:03:9B:07:00:D4:A8:8D:E2:B4:3C:17:8E:EC:50:02:33:D2:24:41"
   RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
 
@@ -25,13 +25,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -42,7 +42,7 @@ jobs:
           packages: platform-tools
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;$NDK_VERSION"
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;$NDK_VERSION"
 
       - name: Export Android NDK path
         run: |
@@ -72,7 +72,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "9.9.3"
 
       - name: Require release signing secrets
         env:
@@ -155,7 +155,7 @@ jobs:
           fi
 
       - name: Checkout release commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0

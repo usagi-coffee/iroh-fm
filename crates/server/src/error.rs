@@ -14,7 +14,7 @@ pub enum Error {
     #[error("notify error: {0}")]
     Notify(#[from] notify::Error),
     #[error("metadata error: {0}")]
-    Lofty(#[from] lofty::error::LoftyError),
+    Lofty(#[from] lofty::error::FileParseError),
     #[error("image error: {0}")]
     Image(#[from] image::ImageError),
     #[error("sqlite error: {0}")]

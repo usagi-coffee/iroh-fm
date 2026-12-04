@@ -9,7 +9,8 @@ use client::{Client, IrohConfig};
 use iroh::{EndpointAddr, EndpointId, RelayUrl, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
 use jni::{
-    JNIEnv,
+    Env, EnvUnowned,
+    errors::ThrowRuntimeExAndDefault,
     objects::{JByteArray, JClass, JObject, JString},
     sys::{jboolean, jbyteArray, jint, jlong, jstring},
 };
@@ -21,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().expect("tokio runtime"));
 static STATE: LazyLock<Mutex<NativeState>> = LazyLock::new(|| Mutex::new(NativeState::default()));
 #[cfg(target_os = "android")]
-static ANDROID_APPLICATION_CONTEXT: std::sync::OnceLock<jni::objects::GlobalRef> =
+static ANDROID_APPLICATION_CONTEXT: std::sync::OnceLock<jni::refs::Global<JObject<'static>>> =
     std::sync::OnceLock::new();
 
 #[derive(Default)]
@@ -69,21 +70,24 @@ fn next_handle(state: &mut NativeState) -> i64 {
     state.next_handle
 }
 
-fn to_rust_string(env: &mut JNIEnv<'_>, value: JString<'_>) -> Result<String, String> {
-    env.get_string(&value)
-        .map(String::from)
-        .map_err(|error| error.to_string())
+fn to_rust_string(env: &Env<'_>, value: JString<'_>) -> Result<String, String> {
+    value.try_to_string(env).map_err(|error| error.to_string())
 }
 
-fn java_string(env: &mut JNIEnv<'_>, value: Result<String, String>) -> jstring {
-    let payload = match value {
-        Ok(value) => serde_json::json!({ "ok": value }),
-        Err(error) => serde_json::json!({ "error": error }),
-    }
-    .to_string();
-    env.new_string(payload)
-        .map(|value| value.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+fn java_string(
+    mut caller: EnvUnowned<'_>,
+    operation: impl FnOnce(&mut Env<'_>) -> Result<String, String>,
+) -> jstring {
+    caller
+        .with_env(|env| {
+            let payload = match operation(env) {
+                Ok(value) => serde_json::json!({ "ok": value }),
+                Err(error) => serde_json::json!({ "error": error }),
+            };
+            env.new_string(payload.to_string())
+                .map(|value| value.into_raw())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 fn client_for(handle: i64) -> Result<Client, String> {
@@ -98,32 +102,30 @@ fn client_for(handle: i64) -> Result<Client, String> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_initialize(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     _application_context: JObject,
 ) -> jstring {
-    #[cfg(target_os = "android")]
-    let result = (|| {
+    java_string(env, |_env| {
+        #[cfg(target_os = "android")]
         if ANDROID_APPLICATION_CONTEXT.get().is_none() {
-            let vm = env.get_java_vm().map_err(|error| error.to_string())?;
-            let context = env
+            let vm = _env.get_java_vm().map_err(|error| error.to_string())?;
+            let context = _env
                 .new_global_ref(_application_context)
                 .map_err(|error| error.to_string())?;
-            unsafe {
-                iroh_dns::install_android_jni_context(
-                    vm.get_java_vm_pointer().cast(),
-                    context.as_obj().as_raw().cast(),
-                );
-            }
-            ANDROID_APPLICATION_CONTEXT
-                .set(context)
-                .map_err(|_| "Android application context was already initialized".to_string())?;
+            ANDROID_APPLICATION_CONTEXT.get_or_init(|| {
+                // The VM and this global reference live for the rest of the process.
+                unsafe {
+                    iroh_dns::install_android_jni_context(
+                        vm.get_raw().cast(),
+                        context.as_raw().cast(),
+                    );
+                }
+                context
+            });
         }
         Ok("initialized".to_string())
-    })();
-    #[cfg(not(target_os = "android"))]
-    let result: Result<String, String> = Ok("initialized".to_string());
-    java_string(&mut env, result)
+    })
 }
 
 fn address(options: &ConnectOptions) -> Result<EndpointAddr, String> {
@@ -149,12 +151,12 @@ fn address(options: &ConnectOptions) -> Result<EndpointAddr, String> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_connect(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     options: JString,
 ) -> jstring {
-    let result = (|| {
-        let options: ConnectOptions = serde_json::from_str(&to_rust_string(&mut env, options)?)
+    java_string(env, |env| {
+        let options: ConnectOptions = serde_json::from_str(&to_rust_string(env, options)?)
             .map_err(|error| error.to_string())?;
         let address = address(&options)?;
         let config = IrohConfig {
@@ -173,42 +175,40 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_connect(
         };
         state.clients.insert(handle, client);
         serde_json::to_string(&connected).map_err(|error| error.to_string())
-    })();
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_request(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     handle: jlong,
     request: JString,
 ) -> jstring {
-    let result = (|| {
-        let request: BackendRequest = serde_json::from_str(&to_rust_string(&mut env, request)?)
+    java_string(env, |env| {
+        let request: BackendRequest = serde_json::from_str(&to_rust_string(env, request)?)
             .map_err(|error| error.to_string())?;
         let response = RUNTIME
             .block_on(client_for(handle)?.request(request))
             .map_err(|error| error.to_string())?;
         serde_json::to_string(&response).map_err(|error| error.to_string())
-    })();
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_coverArt(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     handle: jlong,
     cover_art_id: JString,
     full_quality: jboolean,
 ) -> jstring {
-    let result = (|| {
-        let cover_art_id = CoverArtId(to_rust_string(&mut env, cover_art_id)?);
+    java_string(env, |env| {
+        let cover_art_id = CoverArtId(to_rust_string(env, cover_art_id)?);
         let response = RUNTIME
             .block_on(client_for(handle)?.request(BackendRequest::GetCoverArt {
                 cover_art_id,
-                full_quality: full_quality != 0,
+                full_quality,
             }))
             .map_err(|error| error.to_string())?;
         let BackendResponse::CoverArt(cover) = response else {
@@ -219,34 +219,32 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_coverArt(
             "bytesBase64": BASE64.encode(cover.bytes),
         }))
         .map_err(|error| error.to_string())
-    })();
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_connectionInfo(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     handle: jlong,
 ) -> jstring {
-    let result = (|| {
+    java_string(env, |_| {
         let info = RUNTIME
             .block_on(client_for(handle)?.connection_info())
             .map_err(|error| error.to_string())?;
         serde_json::to_string(&info).map_err(|error| error.to_string())
-    })();
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_openStream(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     client_handle: jlong,
     track_id: JString,
 ) -> jstring {
-    let result = (|| {
-        let track_id = to_rust_string(&mut env, track_id)?;
+    java_string(env, |env| {
+        let track_id = to_rust_string(env, track_id)?;
         let (descriptor, stream) = RUNTIME
             .block_on(client_for(client_handle)?.stream_open(TrackId(track_id)))
             .map_err(|error| error.to_string())?;
@@ -265,13 +263,12 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_openStream(
             file_size: descriptor.file_size,
         })
         .map_err(|error| error.to_string())
-    })();
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_readStream(
-    env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     stream_handle: jlong,
     destination: JByteArray,
@@ -299,22 +296,22 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_readStream(
         Ok(Some(read)) => read,
         Err(_) => return -2,
     };
-    match env.set_byte_array_region(
-        &destination,
-        offset,
-        &buffer[..read]
+    env.with_env(|env| {
+        let bytes = buffer[..read]
             .iter()
             .map(|byte| *byte as i8)
-            .collect::<Vec<_>>(),
-    ) {
-        Ok(()) => read as jint,
-        Err(_) => -2,
-    }
+            .collect::<Vec<_>>();
+        Ok::<_, jni::errors::Error>(match destination.set_region(env, offset, &bytes) {
+            Ok(()) => read as jint,
+            Err(_) => -2,
+        })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_closeStream(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _class: JClass,
     handle: jlong,
 ) {
@@ -329,7 +326,7 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_closeStream(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_closeClient(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _class: JClass,
     handle: jlong,
 ) {
@@ -340,10 +337,10 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_closeClient(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_generateIdentity(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
 ) -> jstring {
-    let result = {
+    java_string(env, |_| {
         let secret = SecretKey::generate();
         let encoded = secret
             .to_bytes()
@@ -355,47 +352,45 @@ pub extern "system" fn Java_fm_iroh_android_NativeCore_generateIdentity(
             "endpointId": secret.public().to_string(),
         }))
         .map_err(|error| error.to_string())
-    };
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_endpointIdForSecret(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     secret: JString,
 ) -> jstring {
-    let result = to_rust_string(&mut env, secret).and_then(|secret| {
+    java_string(env, |env| {
+        let secret = to_rust_string(env, secret)?;
         SecretKey::from_str(secret.trim())
             .map(|secret| secret.public().to_string())
             .map_err(|error| error.to_string())
-    });
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_parseTicket(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _class: JClass,
     ticket: JString,
 ) -> jstring {
-    let result = to_rust_string(&mut env, ticket).and_then(|ticket| {
+    java_string(env, |env| {
+        let ticket = to_rust_string(env, ticket)?;
         let ticket = EndpointTicket::from_str(ticket.trim()).map_err(|error| error.to_string())?;
         serde_json::to_string(&serde_json::json!({
             "endpointId": ticket.endpoint_addr().id.to_string(),
             "relays": ticket.endpoint_addr().relay_urls().map(ToString::to_string).collect::<Vec<_>>(),
         }))
         .map_err(|error| error.to_string())
-    });
-    java_string(&mut env, result)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_fm_iroh_android_NativeCore_emptyBytes(
-    env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
 ) -> jbyteArray {
-    env.new_byte_array(0)
-        .map(|array| array.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    env.with_env(|env| JByteArray::new(env, 0).map(|array| array.into_raw()))
+        .resolve::<ThrowRuntimeExAndDefault>()
 }

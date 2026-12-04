@@ -88,7 +88,10 @@ fn main() {
 
 fn verify(bytes: &[u8], source: &serde_json::Value) {
     assert_eq!(
-        format!("{:x}", Sha256::digest(bytes)),
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
         source["sha256"].as_str().expect("JMdict SHA-256"),
         "JMdict archive checksum mismatch"
     );

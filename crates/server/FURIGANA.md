@@ -4,7 +4,7 @@ Optional English dictionary senses are documented in [JMDICT.md](JMDICT.md).
 They extend the same blocking annotation worker and versioned cache without
 changing ruby coverage, original lyric text, timings or UTF-16 offsets.
 
-Lindera 6.2.0 is pinned with `default-features = false` and `embed-ipadic`.
+Lindera 7.3.0 is pinned with `default-features = false` and `embed-ipadic`.
 Its IPADIC 2.7.0-20250920 dictionary provides word-level katakana readings,
 converted to hiragana only for known tokens containing kanji. There are no
 normalization filters, inferred unknown readings or per-kanji alignments.
@@ -18,13 +18,12 @@ Build the server with:
 cargo build --locked --release --package server --bin iroh-fm
 ```
 
-Rust 1.88 or newer is required by Lindera. Its build script downloads and
-checksum-verifies the dictionary archive on the first clean Cargo/container
-build. A clean build needs network access, or a populated Lindera build cache
-configured with `LINDERA_BUILD_DICTIONARY_CACHE_DIR`. There is no runtime
-download, dictionary path, configuration or volume requirement.
+On the first clean build, Lindera downloads the prebuilt IPADIC archive and
+verifies its checksum. For offline builds, point `LINDERA_BUILD_DICTIONARY_CACHE_DIR`
+at a cache populated with this dictionary version. No dictionary download,
+path, configuration or volume is required at runtime.
 
-The embedded dictionary data occupies approximately 46 MiB before
+The embedded dictionary data occupies approximately 45 MiB before
 binary/container compression and increases server size and memory use.
 IPADIC is smaller than NEologd but misses more names and new words. Dictionary
 data never enters the browser, Desktop or Android client builds.

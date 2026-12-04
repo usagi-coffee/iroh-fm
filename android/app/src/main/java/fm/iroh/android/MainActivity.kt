@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
         val transferId = message.optString("transferId")
         val index = message.optInt("index", -1)
         val total = message.optInt("total", -1)
-        val data = message.optString("data", null) ?: return
+        val data = message.opt("data")?.toString() ?: return
         if (
             transferId.isBlank() ||
             total !in 1..MAX_REQUEST_CHUNKS ||

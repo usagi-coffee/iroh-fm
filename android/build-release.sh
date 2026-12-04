@@ -48,10 +48,10 @@ export ANDROID_HOME ANDROID_SDK_ROOT
 
 gradle_bin=${GRADLE_BIN:-}
 if [ -z "$gradle_bin" ]; then
-    gradle_bin=$(find "$HOME/.gradle/wrapper/dists" -path '*/gradle-8.11.1/bin/gradle' -type f 2>/dev/null | head -n 1)
+    gradle_bin=$(find "$HOME/.gradle/wrapper/dists" -path '*/gradle-9.9.3/bin/gradle' -type f 2>/dev/null | head -n 1)
 fi
 if [ -z "$gradle_bin" ] || [ ! -x "$gradle_bin" ]; then
-    echo "Gradle 8.11.1 was not found. Set GRADLE_BIN to its executable." >&2
+    echo "Gradle 9.9.3 was not found. Set GRADLE_BIN to its executable." >&2
     exit 1
 fi
 
