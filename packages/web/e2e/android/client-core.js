@@ -1,3 +1,4 @@
+import { NativeMusicClient } from "../../../client/src/native.js";
 import { delay, fixtureCore, NativeFixtureClient, TRACK_BYTES } from "../fixtures.js";
 
 const stateListeners = new Set();
@@ -5,6 +6,16 @@ const stateListeners = new Set();
 class AndroidMusicClient extends NativeFixtureClient {
   native = true;
   nativePlayback = false;
+  volumeBridge = new NativeMusicClient({
+    handle: 1,
+    endpointId: this.endpointId,
+    remoteId: this.remoteId,
+    serverVolumeKeys: Boolean(window.__irohFmNative),
+  });
+
+  syncServerVolumeKeys(level, change) {
+    this.volumeBridge.syncServerVolumeKeys(level, change);
+  }
 
   async bootstrap(...args) {
     if (localStorage.getItem("e2e-slow-native-startup")) await delay(1_400);

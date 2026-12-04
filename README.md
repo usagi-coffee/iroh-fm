@@ -44,6 +44,8 @@ The server scans and indexes the library, watches it for changes, and prints an 
 
 To use the server's speakers, start it with `iroh-fm --music-dir /path/to/music --remote`, then select **Play on server** in the player's top bar. Playback stays on the client until you select it. The queue and volume are shared by everyone controlling the server; the slider changes the server player's volume, not the host's system volume or the client's saved volume. Switch the toggle off to bring the current track back to your device.
 
+In the Android app, you can also use the phone's volume buttons while the app is visible and the server is playing. If playback is paused or Android routes the buttons elsewhere, use the **Server volume** slider.
+
 To choose a specific output instead of the default, use `iroh-fm --music-dir /path/to/music --remote-output "USB Speakers"`. This enables server playback on its own. Use the exact output name or device ID. On Linux, `aplay -L` shows ALSA PCM names you can use. If the device is unavailable when playback starts, the player reports an error instead of using different speakers.
 
 Server playback supports MP3, FLAC, AAC/M4A, Ogg Vorbis and PCM WAV. The server process needs access to the audio output (for a Linux container, expose the host audio device). Building the server on Linux requires the ALSA development package, such as `libasound2-dev` on Debian. Use `--peer` to restrict who can control the speakers.

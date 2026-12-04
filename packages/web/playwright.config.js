@@ -56,7 +56,12 @@ export default defineConfig({
     },
     {
       name: "android",
-      testMatch: ["connection.spec.js", "web/player.spec.js", "android/cache.spec.js"],
+      testMatch: [
+        "connection.spec.js",
+        "web/player.spec.js",
+        "android/cache.spec.js",
+        "android/server-volume.spec.js",
+      ],
       use: {
         ...devices["Pixel 7"],
         baseURL: "http://127.0.0.1:4175",

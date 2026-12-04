@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private var navigationGeneration = 0
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var serverVolume: ServerVolumeSession? = null
+    private var tabVisible = true
     private val sendLock = Any()
     private var transferSequence = 0L
     private val incomingRequestTransfers = mutableMapOf<String, IncomingRequestTransfer>()
@@ -116,6 +118,13 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onNavigationEvent(event: Int, extras: Bundle?) {
+            if (event == TAB_SHOWN || event == TAB_HIDDEN) {
+                tabVisible = event == TAB_SHOWN
+                serverVolume?.let {
+                    if (it.handle == NativeCore.activeClientHandle) it.setVisible(tabVisible)
+                    else clearServerVolume()
+                }
+            }
             if (event != NAVIGATION_FINISHED) return
             closeActiveClient("navigation finished")
             readyDispatched = false
@@ -228,7 +237,11 @@ class MainActivity : ComponentActivity() {
                 Log.d(TAG, "Requested use_as_origin validation: $validationRequested")
                 TrustedWebActivityIntentBuilder(launchUri).build(session!!).launchTrustedWebActivity(this@MainActivity)
             }
-            override fun onServiceDisconnected(name: ComponentName) { customTabsClient = null }
+            override fun onServiceDisconnected(name: ComponentName) {
+                customTabsClient = null
+                channelReady = false
+                clearServerVolume()
+            }
         })
     }
 
@@ -374,6 +387,7 @@ class MainActivity : ComponentActivity() {
                 NativeCore.offlineOnly = false
                 it.put("compactQueue", true)
                 it.put("requestChunks", true)
+                it.put("serverVolumeKeys", true)
             }
         }
         "request" -> executeBackendRequest(payload)
@@ -457,7 +471,34 @@ class MainActivity : ComponentActivity() {
         "play" -> play(payload)
         "playerCommand" -> playerCommand(payload)
         "playerState" -> playerState(payload.optBoolean("includeQueue", false))
+        "serverVolumeKeys" -> {
+            syncServerVolume(payload)
+            JSONObject()
+        }
         else -> error("unsupported native action: $action")
+    }
+
+    private fun syncServerVolume(payload: JSONObject) {
+        val handle = payload.getLong("handle")
+        if (!channelReady || handle == 0L || handle != NativeCore.activeClientHandle) return
+        if (payload.isNull("level")) return clearServerVolume()
+        val route = payload.getLong("route")
+        val level = payload.getDouble("level")
+        val current = serverVolume
+        if (current?.handle == handle && current.route == route) return current.update(level)
+
+        clearServerVolume()
+        serverVolume = ServerVolumeSession(applicationContext, handle, route, level) { next ->
+            if (tabVisible && serverVolume?.route == route && NativeCore.activeClientHandle == handle) {
+                send(JSONObject().put("module", "native").put("event", "serverVolume")
+                    .put("route", route).put("level", next))
+            }
+        }.also { it.setVisible(tabVisible) }
+    }
+
+    private fun clearServerVolume() {
+        serverVolume?.release()
+        serverVolume = null
     }
 
     private fun closeActiveClient(reason: String) {
@@ -468,6 +509,7 @@ class MainActivity : ComponentActivity() {
         NativeCore.activeClientHandle = 0L
         NativeCore.activeRemoteId = ""
         NativeCore.offlineOnly = false
+        mainHandler.post { if (serverVolume?.handle == handle) clearServerVolume() }
     }
 
     private fun executeBackendRequest(payload: JSONObject): Any {

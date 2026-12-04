@@ -72,6 +72,8 @@ let nativeExpected = false;
 let detection;
 let sequence = 0;
 let requestChunksSupported = false;
+/** @type {{handle: number, route: number, level: number | null, change: (level: number) => void} | null} */
+let serverVolumeControl = null;
 /** @type {Map<string, {action: string, resolve: (value: any) => void, reject: (reason?: any) => void, timer: ReturnType<typeof setTimeout>}>} */
 const pending = new Map();
 /** @type {Map<string, {parts: string[], received: number, total: number, timer: ReturnType<typeof setTimeout>}>} */
@@ -162,6 +164,15 @@ function receiveMessage(message) {
   }
   if (message.event === "ready" || message.event === "state") {
     if (message.state) dispatchPlayerState(message.state);
+    return;
+  }
+  if (message.event === "serverVolume") {
+    const control = serverVolumeControl;
+    if (control && message.route === control.route && Number.isFinite(message.level)) {
+      // Reconcile Android's optimistic step with the next confirmed server level.
+      control.level = null;
+      control.change(message.level);
+    }
     return;
   }
   const request = pending.get(message.id);
@@ -261,12 +272,13 @@ export function subscribeNativePlayerState(listener) {
 }
 
 export class NativeMusicClient {
-  /** @param {{handle: number, endpointId: string, remoteId: string, compactQueue?: boolean, requestChunks?: boolean}} connection */
+  /** @param {{handle: number, endpointId: string, remoteId: string, compactQueue?: boolean, requestChunks?: boolean, serverVolumeKeys?: boolean}} connection */
   constructor(connection) {
     this.handle = connection.handle;
     this.endpointId = connection.endpointId;
     this.remoteId = connection.remoteId;
     this.compactQueue = Boolean(connection.compactQueue);
+    this.serverVolumeKeys = Boolean(connection.serverVolumeKeys);
     this.native = true;
     this.info = { path_type: "unknown", address: "", received_bytes: 0 };
     /** @type {Promise<any> | null} */
@@ -545,7 +557,29 @@ export class NativeMusicClient {
     return nativeRequest("playerState", { includeQueue });
   }
 
+  /** @param {number | null} level Perceptual slider position, or null to release the keys.
+   * @param {(level: number) => void} change */
+  syncServerVolumeKeys(level, change = () => {}) {
+    if (!this.serverVolumeKeys) return;
+    const previous = serverVolumeControl?.handle === this.handle ? serverVolumeControl : null;
+    if (level === null ? !previous : previous?.level === level) return;
+    const control =
+      level === null
+        ? null
+        : { handle: this.handle, route: previous?.route ?? ++sequence, level, change };
+    serverVolumeControl = control;
+    void nativeRequest("serverVolumeKeys", {
+      handle: this.handle,
+      route: control?.route,
+      level,
+    }).catch((error) => {
+      if (serverVolumeControl === control) serverVolumeControl = null;
+      console.warn("[native bridge] could not sync server volume keys", error);
+    });
+  }
+
   async close() {
+    this.syncServerVolumeKeys(null);
     for (const url of this.coverUrls.values()) URL.revokeObjectURL(url);
     this.coverUrls.clear();
     await nativeRequest("close", { handle: this.handle });

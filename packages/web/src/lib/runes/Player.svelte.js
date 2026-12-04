@@ -120,7 +120,17 @@ export class Player {
 
   leaveRemote() {
     this.remote = null;
+    this.syncServerVolumeKeys(null);
     Object.assign(this, this.#localSettings);
+  }
+
+  /** @param {number | null} level */
+  syncServerVolumeKeys(level) {
+    const client = this.app.connection.client;
+    if (client && "syncServerVolumeKeys" in client)
+      client.syncServerVolumeKeys(level, (next) => {
+        if (this.remote && this.playing && !this.switchingOutput) this.playbackVolume = next;
+      });
   }
 
   /** @param {import('@iroh-fm/client/types').RemotePlaybackState} state */
@@ -132,6 +142,7 @@ export class Player {
     this.currentTime = state.position;
     this.duration = state.duration || track?.duration_seconds || 0;
     this.volume = state.volume;
+    this.syncServerVolumeKeys(this.playing ? this.playbackVolume : null);
     this.repeat = state.repeat;
     this.shuffle = state.shuffle;
     this.audioLoading = false;
@@ -151,6 +162,7 @@ export class Player {
         this.applyRemoteState(state);
     } catch (error) {
       if (this.remote === remote && !this.switchingOutput) {
+        this.syncServerVolumeKeys(null);
         this.audioLoading = false;
         this.error = friendlyError(error, "Could not control the server player.");
       }
@@ -539,6 +551,7 @@ export class Player {
     if (this.audio) this.audio.volume = this.volume;
   }
 
+  /** @returns {number} */
   get playbackVolume() {
     return Math.sqrt(this.volume);
   }
