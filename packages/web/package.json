@@ -34,7 +34,7 @@
   "dependencies": {
     "@iroh-fm/client": "workspace:*",
     "@tauri-apps/api": "catalog:desktop",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "wanakana": "^5.3.1"
   },
   "devDependencies": {
@@ -42,6 +42,7 @@
     "@playwright/test": "catalog:web",
     "@sveltejs/adapter-static": "catalog:web",
     "@sveltejs/kit": "catalog:web",
+    "@sveltejs/ts-content-mapper": "catalog:web",
     "@sveltejs/vite-plugin-svelte": "catalog:web",
     "@tailwindcss/vite": "catalog:web",
     "@tauri-apps/cli": "catalog:desktop",

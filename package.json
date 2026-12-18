@@ -20,32 +20,33 @@
     "prettier-plugin-svelte": "catalog:"
   },
   "peerDependencies": {
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   },
   "catalog": {
     "@types/bun": "1.4.5",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "prettier-plugin-svelte": "^4.2.0",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   },
   "catalogs": {
     "web": {
       "@iconify-json/ri": "^1.2.10",
-      "@playwright/test": "1.65.2",
+      "@playwright/test": "1.66.1",
       "@sveltejs/adapter-static": "^4.0.1",
-      "@sveltejs/kit": "^3.4.1",
+      "@sveltejs/kit": "^3.5.3",
+      "@sveltejs/ts-content-mapper": "^0.2.1",
       "@sveltejs/vite-plugin-svelte": "^7.3.3",
       "@tailwindcss/vite": "^4.3.5",
-      "svelte": "^5.60.2",
-      "svelte-check": "^4.7.9",
+      "svelte": "^5.61.1",
+      "svelte-check": "^4.8.1",
       "tailwindcss": "^4.3.5",
-      "unplugin-icons": "^24.0.0",
-      "vite": "^8.4.1"
+      "unplugin-icons": "^24.0.1",
+      "vite": "^8.4.4"
     },
     "desktop": {
       "@tauri-apps/api": "^2.13.0",
-      "@tauri-apps/cli": "^2.13.0"
+      "@tauri-apps/cli": "^2.13.1"
     }
   }
 }

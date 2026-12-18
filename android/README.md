@@ -7,7 +7,7 @@ This app wraps the hosted iroh-fm web UI in a Trusted Web Activity while moving 
 - `PlaybackService` is a Media3 foreground media session, so playback continues while the TWA is asleep or removed from recents.
 - `MainActivity` bridges JSON RPC over the Custom Tabs postMessage channel and publishes player state whenever the web UI wakes.
 
-Use Gradle 9.9.3 and JDK 17 or newer. Kotlin support is built into the Android Gradle plugin. Install the Android toolchain, then build the Rust libraries first (install `cargo-ndk` if necessary):
+Use Gradle 9.9.4 and JDK 17 or newer. Kotlin support is built into the Android Gradle plugin. Install the Android toolchain, then build the Rust libraries first (install `cargo-ndk` if necessary):
 
 ```sh
 sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"

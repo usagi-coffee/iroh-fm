@@ -56,10 +56,15 @@ impl RemoteOutput {
     }
 }
 
-fn stream_error_callback(disconnected: Arc<AtomicBool>) -> impl FnMut(cpal::StreamError) + Clone {
+fn stream_error_callback(disconnected: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Clone {
     move |error| {
         // The backend can report the same poll failure continuously until the stream is dropped.
-        if !matches!(error, cpal::StreamError::BufferUnderrun) {
+        if !matches!(
+            error.kind(),
+            cpal::ErrorKind::Xrun
+                | cpal::ErrorKind::DeviceChanged
+                | cpal::ErrorKind::RealtimeDenied
+        ) {
             disconnected.store(true, Ordering::Relaxed);
         }
     }
@@ -75,7 +80,7 @@ fn named_output(name: &str) -> Result<cpal::Device> {
         // The native ID (e.g. an ALSA PCM name) disambiguates identical display names.
         let by_id = device
             .id()
-            .is_ok_and(|id| id.1 == name || id.to_string() == name);
+            .is_ok_and(|id| id.id() == name || id.to_string() == name);
         if !by_id && !device.description().is_ok_and(|desc| desc.name() == name) {
             continue;
         }
@@ -435,14 +440,15 @@ mod tests {
     fn poll_errors_request_output_recovery() {
         let disconnected = Arc::new(AtomicBool::new(false));
         let mut callback = stream_error_callback(disconnected.clone());
-        callback(cpal::StreamError::BufferUnderrun);
-        assert!(!disconnected.load(Ordering::Relaxed));
-        callback(
-            cpal::BackendSpecificError {
-                description: "`alsa::poll()` returned POLLERR".into(),
-            }
-            .into(),
-        );
+        for kind in [
+            cpal::ErrorKind::Xrun,
+            cpal::ErrorKind::DeviceChanged,
+            cpal::ErrorKind::RealtimeDenied,
+        ] {
+            callback(kind.into());
+            assert!(!disconnected.load(Ordering::Relaxed));
+        }
+        callback(cpal::ErrorKind::BackendError.into());
         assert!(disconnected.load(Ordering::Relaxed));
     }
     use std::{

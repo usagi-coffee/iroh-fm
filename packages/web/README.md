@@ -30,7 +30,7 @@ bun run dev
 
 `dev` first builds `crates/web-wasm`, generates bindings in `packages/client/src/wasm`, and starts Vite.
 
-SvelteKit configuration lives in `vite.config.js`. Library imports use the `#lib` subpath declared in `package.json`. The app and service worker have separate TypeScript configurations extending `$app/tsconfig` and `$app/tsconfig/service-worker`; keep TypeScript on 6.x while SvelteKit and `svelte-check` require it.
+SvelteKit configuration lives in `vite.config.js`. Library imports use the `#lib` subpath declared in `package.json`. The app and service worker have separate TypeScript configurations extending `$app/tsconfig` and `$app/tsconfig/service-worker`. The app uses `@sveltejs/ts-content-mapper` to check Svelte components with TypeScript 7.
 
 ## Static build
 
