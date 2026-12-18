@@ -239,7 +239,7 @@ async function installBuild(build) {
     registrationPromise = Promise.resolve(registration);
     worker = findWorker(registration, build) ?? registration.installing;
   }
-  if (!worker) throw new Error("WebKit returned no worker for the requested update.");
+  if (!worker) throw new Error("No service worker was found for the requested update.");
 
   let metadata = worker.state === "installing" ? null : await ping(worker).catch(() => null);
   if (metadata && workerBuild(metadata) !== build) {
@@ -471,7 +471,7 @@ export async function activateServiceWorkerUpdate() {
     const registration = await getRegistration();
     let worker = targetBuild ? findWorker(registration, targetBuild) : undefined;
     worker ??= targetBuild ? waitingWorker : (registration.waiting ?? waitingWorker);
-    if (!worker) throw new Error("WebKit did not expose a waiting worker.");
+    if (!worker) throw new Error("No service worker is waiting to activate.");
     if (targetBuild) {
       const metadata = await ping(worker);
       if (workerBuild(metadata) !== targetBuild)

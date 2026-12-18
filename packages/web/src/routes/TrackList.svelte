@@ -10,7 +10,6 @@
   import SnippetModal from "#lib/modals/Snippet.svelte";
   import TitleFilterModal from "#lib/modals/TitleFilterModal.svelte";
   import { App } from "#lib/runes/App.svelte.js";
-  import { immediateTauriWheelScroll } from "#lib/ui/immediate-wheel-scroll.js";
   import { handlesOwnKeys } from "#lib/ui/keyboard.js";
   import { longPress } from "#lib/ui/long-press.js";
   import { setPlaylistTracksDrag } from "#lib/ui/playlist-drag.js";
@@ -393,7 +392,7 @@
     >
   </div>
 
-  <div class="min-h-0 flex-1" {@attach immediateTauriWheelScroll} {@attach focusRequestedTrack}>
+  <div class="min-h-0 flex-1" {@attach focusRequestedTrack}>
     <VirtualList
       bind:api={() => trackList, (value) => (trackList = value)}
       {items}

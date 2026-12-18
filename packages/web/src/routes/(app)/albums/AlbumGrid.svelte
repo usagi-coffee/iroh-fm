@@ -4,7 +4,6 @@
   import AlbumActionsModal from "#lib/modals/AlbumActionsModal.svelte";
   import { modal } from "#lib/modals/index.js";
   import { App } from "#lib/runes/App.svelte.js";
-  import { immediateTauriWheelScroll } from "#lib/ui/immediate-wheel-scroll.js";
   import { longPress } from "#lib/ui/long-press.js";
   import { setPlaylistTracksDrag } from "#lib/ui/playlist-drag.js";
   import VirtualList from "#lib/ui/VirtualList.svelte";
@@ -260,12 +259,7 @@
       >
     </div>
   </div>
-  <div
-    {@attach measureColumns}
-    {@attach immediateTauriWheelScroll}
-    {@attach focusRequestedAlbum}
-    class="min-h-0 flex-1"
-  >
+  <div {@attach measureColumns} {@attach focusRequestedAlbum} class="min-h-0 flex-1">
     <VirtualList
       bind:api={() => albumList, (value) => (albumList = value)}
       items={rows}
