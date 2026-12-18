@@ -25,11 +25,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-24.04
+          - platform: ubuntu-26.04
             cache_key: linux-x64
             rust_target: ""
             tauri_args: --config src-tauri/tauri.ci.conf.json
-          - platform: ubuntu-24.04-arm
+          - platform: ubuntu-26.04-arm
             cache_key: linux-arm64
             rust_target: ""
             tauri_args: --bundles deb,rpm --config src-tauri/tauri.ci.conf.json
@@ -67,12 +67,14 @@ jobs:
             file \
             libasound2-dev \
             libglib2.0-dev \
-            libgtk-4-dev \
-            libnss3 \
             librsvg2-dev \
             libssl-dev \
             patchelf \
             pkg-config \
+            qt6-base-private-dev \
+            qt6-wayland \
+            qt6-webchannel-dev \
+            qt6-webengine-dev \
             rpm \
             xdg-utils
 

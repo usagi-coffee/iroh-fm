@@ -142,14 +142,17 @@ See [`android/README.md`](android/README.md) for build, signing, and Digital Ass
 
 ## Desktop app
 
-The desktop app uses Tauri 3 alpha and bundles [Chromium Embedded Framework](https://v3.tauri.app/develop/cef/)
-on Linux, macOS, and Windows to render the shared Svelte player. The native iroh
-client handles endpoint discovery and can negotiate a direct path to the music
-server, falling back to its configured relay when necessary.
+The desktop app uses Tauri 3 alpha. Linux uses the experimental
+[Qt runtime](https://github.com/tauri-apps/tauri/pull/16529) with the system's
+Qt WebEngine and native Wayland or X11 windows. Windows and macOS bundle
+[Chromium Embedded Framework](https://v3.tauri.app/develop/cef/). The native
+iroh client connects directly to the music server when possible and falls
+back to its configured relay.
 
-Chromium uses a separate browser profile. Before upgrading from Tauri 2, save
-your server ticket and client secret privately. Enter them on the connection
-screen under **Advanced** to keep your existing client identity.
+WebKit, CEF and Qt WebEngine use separate profiles. Before switching engines,
+save your server ticket and client secret privately. Enter them under
+**Advanced** to keep your client identity. The first launch needs a connection
+to load the hosted player and populate the new profile's service worker cache.
 
 [Rodio](https://github.com/RustAudio/rodio) handles audio decoding and playback.
 The native player prepares the next queue item ahead of time. Selecting a new
@@ -158,8 +161,10 @@ position, loading state, queue changes, and play, pause, seek, volume, next, and
 previous controls are synchronized with the Svelte interface through the common
 player facade. The native client caches tracks and covers on disk.
 
-The first build downloads Chromium. Linux builds require GTK 4.14 or newer
-and run under X11 or XWayland. Windows and macOS builds need CMake and Ninja.
+Linux builds need Qt 6.8 or newer with WebEngine, WebChannel and the Qt Base
+private headers for Wayland handles. On Fedora, install `qt6-qtwebengine-devel`,
+`qt6-qtwebchannel-devel` and `qt6-qtbase-private-devel`. Windows and macOS
+builds need CMake and Ninja and download Chromium on the first build.
 
 Run it in development mode or build an installer from `packages/web`:
 

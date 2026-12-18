@@ -38,6 +38,13 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 ts-rs = "12.0.1"
 
+# The Qt runtime and plugins must share the Tauri types from tauri-apps/tauri#16529.
+[patch.crates-io]
+tauri = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support" }
+tauri-build = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support" }
+tauri-plugin = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support" }
+muda = { git = "https://github.com/KRTirtho/muda", rev = "e9d966a57fdc665304aae22c48fb20052b365d48" }
+
 [profile.wasm-release]
 inherits = "release"
 codegen-units = 1

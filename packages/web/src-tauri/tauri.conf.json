@@ -26,6 +26,15 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "linux": {
+      "deb": {
+        "depends": ["libqt6webenginewidgets6", "qt6-wayland"]
+      },
+      "rpm": {
+        "release": "2",
+        "depends": ["qt6-qtwebengine", "qt6-qtwayland"]
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

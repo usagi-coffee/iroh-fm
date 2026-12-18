@@ -474,8 +474,13 @@ pub fn run() {
         main.url = tauri::WebviewUrl::External(REMOTE_APP_URL.parse().expect("invalid app URL"));
     }
 
+    #[cfg(target_os = "linux")]
+    let runtime = tauri_runtime_qt::Qt::default();
+    #[cfg(not(target_os = "linux"))]
+    let runtime = tauri_runtime_cef::Cef::default();
+
     let builder = tauri::Builder::default()
-        .runtime(tauri_runtime_cef::Cef::default())
+        .runtime(runtime)
         .manage(DesktopState::default());
 
     #[cfg(debug_assertions)]
