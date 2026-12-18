@@ -31,7 +31,7 @@
         "depends": ["libqt6webenginewidgets6", "qt6-wayland"]
       },
       "rpm": {
-        "release": "2",
+        "release": "3",
         "depends": ["qt6-qtwebengine", "qt6-qtwayland"]
       }
     },

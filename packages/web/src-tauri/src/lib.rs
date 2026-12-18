@@ -460,19 +460,46 @@ fn desktop_build_info() -> NativeBuildInfo {
     }
 }
 
+// QTBUG-141377: these WebEngine builds can accumulate discarded DOM nodes
+// without triggering V8 collection, even when the JavaScript heap stays small.
+#[cfg(target_os = "linux")]
+fn needs_qt_gc_workaround(version: &str) -> bool {
+    matches!(
+        version.split_whitespace().next(),
+        Some("6.10.0" | "6.10.1" | "6.10.2" | "6.11.0" | "6.11.1" | "6.11.2")
+    )
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn qt_gc_workaround_is_limited_to_affected_engines() {
+    assert!(needs_qt_gc_workaround("6.10.2"));
+    assert!(needs_qt_gc_workaround("6.11.2 (Chromium 140.0.7339.225)"));
+    assert!(!needs_qt_gc_workaround("6.11.3 (Chromium 140.0.7339.225)"));
+    assert!(!needs_qt_gc_workaround("6.140.0 (Chromium 140.0.7339.225)"));
+}
+
 pub fn run() {
     let mut context = tauri::generate_context!();
+    let main = context
+        .config_mut()
+        .app
+        .windows
+        .iter_mut()
+        .find(|window| window.label == "main")
+        .expect("main window is missing");
     if !cfg!(debug_assertions) {
         // CEF can finish its initial navigation after the setup hook runs.
-        let main = context
-            .config_mut()
-            .app
-            .windows
-            .iter_mut()
-            .find(|window| window.label == "main")
-            .expect("main window is missing");
         main.url = tauri::WebviewUrl::External(REMOTE_APP_URL.parse().expect("invalid app URL"));
     }
+
+    // Qt reports its version after runtime initialization, but Chromium flags
+    // must be set before the first webview is created.
+    #[cfg(target_os = "linux")]
+    let main = {
+        main.create = false;
+        main.clone()
+    };
 
     #[cfg(target_os = "linux")]
     let runtime = tauri_runtime_qt::Qt::default();
@@ -494,13 +521,36 @@ pub fn run() {
             .build(),
     );
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(target_os = "linux", debug_assertions))]
     let builder = builder
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            {
+                let mut window = tauri::WebviewWindowBuilder::from_config(app, &main)?;
+                if needs_qt_gc_workaround(&app.webview_version()?) {
+                    window = window
+                        .additional_browser_args("--js-flags=--expose-gc-as=__irohGC")
+                        .initialization_script_for_all_frames(
+                            r#"
+                            (() => {
+                              const collect = window.__irohGC;
+                              window.__irohGC = undefined;
+                              if (window === window.top && typeof collect === 'function') {
+                                setInterval(() => collect({ type: 'major', execution: 'async' }), 3000);
+                              }
+                            })();
+                            "#,
+                        );
+                }
+                window.build()?;
+            }
+
+            #[cfg(debug_assertions)]
             let main_webview = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("main webview window is missing"))?;
 
+            #[cfg(debug_assertions)]
             main_webview.eval(
                 r#"
                 if ('serviceWorker' in navigator) {
