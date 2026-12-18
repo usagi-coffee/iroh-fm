@@ -45,8 +45,8 @@
       "vite": "^8.4.4"
     },
     "desktop": {
-      "@tauri-apps/api": "^2.13.0",
-      "@tauri-apps/cli": "^2.13.1"
+      "@tauri-apps/api": "3.0.0-alpha.4",
+      "@tauri-apps/cli": "3.0.0-alpha.7"
     }
   }
 }

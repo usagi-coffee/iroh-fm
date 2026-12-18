@@ -142,21 +142,24 @@ See [`android/README.md`](android/README.md) for build, signing, and Digital Ass
 
 ## Desktop app
 
-The Tauri desktop app keeps the same Svelte library, queue, and controls as the
-web player while moving both networking and audio playback into Rust. The shared
-native iroh client handles endpoint discovery and can negotiate a direct path to
-the music server, falling back to its configured relay when necessary.
+The desktop app uses Tauri 3 alpha and bundles [Chromium Embedded Framework](https://v3.tauri.app/develop/cef/)
+on Linux, macOS, and Windows to render the shared Svelte player. The native iroh
+client handles endpoint discovery and can negotiate a direct path to the music
+server, falling back to its configured relay when necessary.
 
-Desktop audio is decoded and played by [Rodio](https://github.com/RustAudio/rodio)
-instead of WebKitGTK's browser media pipeline. The current track therefore does
-not depend on JavaScript audio or GStreamer playback. The native player prepares
-the next queue item ahead of time for uninterrupted changes, and selecting a new
+Chromium uses a separate browser profile. Before upgrading from Tauri 2, save
+your server ticket and client secret privately. Enter them on the connection
+screen under **Advanced** to keep your existing client identity.
+
+[Rodio](https://github.com/RustAudio/rodio) handles audio decoding and playback.
+The native player prepares the next queue item ahead of time. Selecting a new
 track overlaps both songs with a 1.5-second fade-out/fade-in transition. Playback
 position, loading state, queue changes, and play, pause, seek, volume, next, and
 previous controls are synchronized with the Svelte interface through the common
-player facade. Audio caching and offline availability remain owned by the web
-Cache API; complete cached songs cross the Tauri boundary as optimized raw
-binary IPC bodies when Rodio needs them.
+player facade. The native client caches tracks and covers on disk.
+
+The first build downloads Chromium. Linux builds require GTK 4.14 or newer
+and run under X11 or XWayland. Windows and macOS builds need CMake and Ninja.
 
 Run it in development mode or build an installer from `packages/web`:
 

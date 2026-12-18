@@ -18,7 +18,6 @@ use serde_json::Value;
 use tauri::{Manager, State, ipc::Response};
 use tokio::sync::Mutex as AsyncMutex;
 
-#[cfg(all(desktop, not(debug_assertions)))]
 const REMOTE_APP_URL: &str = "https://usagi-coffee.github.io/iroh-fm/";
 
 #[derive(Default)]
@@ -461,9 +460,23 @@ fn desktop_build_info() -> NativeBuildInfo {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().manage(DesktopState::default());
+    let mut context = tauri::generate_context!();
+    if !cfg!(debug_assertions) {
+        // CEF can finish its initial navigation after the setup hook runs.
+        let main = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+            .expect("main window is missing");
+        main.url = tauri::WebviewUrl::External(REMOTE_APP_URL.parse().expect("invalid app URL"));
+    }
+
+    let builder = tauri::Builder::default()
+        .runtime(tauri_runtime_cef::Cef::default())
+        .manage(DesktopState::default());
 
     #[cfg(debug_assertions)]
     let builder = builder.plugin(
@@ -476,13 +489,13 @@ pub fn run() {
             .build(),
     );
 
-    builder
+    #[cfg(debug_assertions)]
+    let builder = builder
         .setup(move |app| {
             let main_webview = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("main webview window is missing"))?;
 
-            #[cfg(debug_assertions)]
             main_webview.eval(
                 r#"
                 if ('serviceWorker' in navigator) {
@@ -501,11 +514,10 @@ pub fn run() {
                 "#,
             )?;
 
-            #[cfg(all(desktop, not(debug_assertions)))]
-            main_webview.navigate(REMOTE_APP_URL.parse()?)?;
-
             Ok(())
-        })
+        });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             desktop_connect,
             desktop_request,
@@ -530,7 +542,7 @@ pub fn run() {
             desktop_parse_ticket,
             desktop_build_info,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building iroh-fm desktop")
         .run(|app, event| {
             if matches!(
