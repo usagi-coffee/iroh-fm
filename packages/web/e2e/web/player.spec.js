@@ -207,7 +207,7 @@ test("hands playback to the server speakers and back without sharing device volu
   await expect.poll(async () => (await server()).volume).toBe(0.25);
   expect(await page.evaluate(() => localStorage.getItem("iroh-fm-volume"))).toBe(saved);
 
-  await page.getByRole("button", { name: "Play Quiet Harbor" }).click();
+  await page.getByRole("button", { name: "Play 静かな港 (Quiet Harbor)" }).click();
   await expect.poll(server).toMatchObject({ track_id: "track-3", playing: true });
   await page.getByRole("button", { name: "Previous track" }).click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
@@ -654,7 +654,7 @@ test("lyrics toggle reserves space above the player and follows forward/backward
   await expect(panel.locator('[data-lyric-index="6"]')).toHaveAttribute("aria-current", "true");
   await offset.fill("-1000");
   await expect(panel.locator('[data-lyric-index="2"]')).toHaveAttribute("aria-current", "true");
-  await panel.getByRole("button", { name: "Close lyrics" }).click();
+  await toggle.click();
   await expect(panel).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await toggle.click();
@@ -717,14 +717,13 @@ test("lyrics controls retain native keyboard behavior without invoking library s
   await expect(
     page.locator("footer").getByRole("button", { name: "Play", exact: true }),
   ).toBeEnabled();
-  const close = panel.getByRole("button", { name: "Close lyrics" });
-  await close.focus();
+  await toggle.focus();
   await page.keyboard.press("Enter");
   await expect(panel).toHaveCount(0);
   await expect(toggle).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(panel).toBeVisible();
-  await close.focus();
+  await expect(toggle).toBeFocused();
   await page.keyboard.press("Space");
   await expect(panel).toHaveCount(0);
   await expect(toggle).toBeFocused();
@@ -757,7 +756,7 @@ for (const viewport of [
       const row = element.querySelector("[data-lyric-index]").getBoundingClientRect();
       const panel = element.getBoundingClientRect();
       return {
-        rows: scroll.clientHeight / row.height,
+        rows: Math.floor(scroll.clientHeight / row.height),
         panelHeight: panel.height,
         panelTop: panel.top,
         panelBottom: panel.bottom,
@@ -775,7 +774,7 @@ for (const viewport of [
     expect(Math.abs(geometry.mainBottom - geometry.panelTop)).toBeLessThan(1);
     expect(Math.abs(geometry.panelBottom - geometry.footerTop)).toBeLessThan(1);
     expect(geometry.footerBottom).toBeLessThanOrEqual(geometry.windowHeight);
-    await expect(panel.getByRole("button", { name: "Close lyrics" })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Lyrics", exact: true })).toBeInViewport();
     await expect(panel.getByRole("spinbutton", { name: "Offset (ms)" })).toBeInViewport();
     await expect(panel.getByRole("link", { name: "LRCLIB" })).toBeInViewport();
     await expect(page.getByRole("button", { name: "Next track" })).toBeInViewport();
@@ -973,18 +972,20 @@ test("remembers global lyric annotation preferences across tracks, panels and re
   });
   await page.getByRole("button", { name: "Play First Light" }).click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await page.getByRole("button", { name: "Lyrics", exact: true }).click();
+  const toggle = page.getByRole("button", { name: "Lyrics", exact: true });
+  await toggle.click();
   const panel = page.getByRole("region", { name: "Track lyrics", exact: true });
   const furigana = panel.getByRole("checkbox", { name: "Furigana" });
-  const meanings = panel.getByRole("checkbox", { name: "Meanings (dictionary)" });
+  const meanings = panel.getByRole("checkbox", { name: "Meanings", exact: true });
   await expect(furigana).not.toBeChecked();
   await expect(meanings).not.toBeChecked();
   await furigana.check();
   await meanings.check();
   await expect(panel.locator("[data-lyric-meaning]")).toHaveText("sea");
 
-  await panel.getByRole("button", { name: "Close lyrics" }).click();
-  await page.getByRole("button", { name: "Lyrics", exact: true }).click();
+  await toggle.click();
+  await expect(panel).toHaveCount(0);
+  await toggle.click();
   await expect(furigana).toBeChecked();
   await expect(meanings).toBeChecked();
   await page.getByRole("link", { name: "ALBUMS", exact: true }).click();
@@ -1018,7 +1019,7 @@ test("remembers global lyric annotation preferences across tracks, panels and re
   await restarted.getByRole("button", { name: "Lyrics", exact: true }).click();
   const restored = restarted.getByRole("region", { name: "Track lyrics", exact: true });
   const restoredFurigana = restored.getByRole("checkbox", { name: "Furigana" });
-  const restoredMeanings = restored.getByRole("checkbox", { name: "Meanings (dictionary)" });
+  const restoredMeanings = restored.getByRole("checkbox", { name: "Meanings", exact: true });
   await expect(restoredFurigana).not.toBeChecked();
   await expect(restoredMeanings).toBeChecked();
   await expect(restoredMeanings).toBeDisabled();
@@ -1107,7 +1108,7 @@ test.describe("optional dictionary meanings above kanji furigana", () => {
       await page.getByRole("button", { name: "Lyrics", exact: true }).click();
       const panel = page.getByRole("region", { name: "Track lyrics", exact: true });
       const rubyToggle = panel.getByRole("checkbox", { name: "Furigana" });
-      const meaningsToggle = panel.getByRole("checkbox", { name: "Meanings (dictionary)" });
+      const meaningsToggle = panel.getByRole("checkbox", { name: "Meanings", exact: true });
       await expect(meaningsToggle).toBeDisabled();
       await expect(meaningsToggle).not.toBeChecked();
       await rubyToggle.tap();
@@ -1127,7 +1128,9 @@ test.describe("optional dictionary meanings above kanji furigana", () => {
         "title",
         /食べる.*not a lyric translation.*another sense/,
       );
-      await expect(panel).toContainText("Automatic dictionary senses, not lyric translation");
+      await expect(
+        panel.getByTitle("Automatic dictionary senses, not lyric translation"),
+      ).toBeVisible();
       await expect(panel.getByRole("link", { name: "JMdict / EDRDG" })).toHaveAttribute(
         "href",
         "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project",

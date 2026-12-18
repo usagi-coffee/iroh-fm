@@ -181,8 +181,10 @@ test("changing tracks during Export lyrics keeps the original song snapshot", as
   const pending = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Export lyrics", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Exporting…", exact: true })).toBeDisabled();
-  await panel.getByRole("button", { name: "Close lyrics" }).click();
-  await page.getByRole("button", { name: "Lyrics", exact: true }).click();
+  const toggle = page.getByRole("button", { name: "Lyrics", exact: true });
+  await toggle.click();
+  await expect(panel).toHaveCount(0);
+  await toggle.click();
   await expect(panel.getByRole("button", { name: "Exporting…", exact: true })).toBeDisabled();
   await expect(panel).toContainText("Exporting First Light");
   await page.getByRole("button", { name: "Next track" }).click();
