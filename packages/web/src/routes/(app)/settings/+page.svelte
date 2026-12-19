@@ -22,7 +22,7 @@
   const settings = new Settings();
   const themes = [
     { value: "dark", label: "Dark", Icon: MoonIcon },
-    { value: "light", label: "Arisu Light", Icon: SunIcon },
+    { value: "light", label: "Light", Icon: SunIcon },
   ];
   let showSecret = $state(false);
   let endpointCopied = $state(false);
@@ -116,12 +116,9 @@
 
     <div class="flex-1 space-y-5 p-5">
       <div class="border-surface0 flex flex-wrap items-center justify-between gap-2 border-b pb-5">
-        <div>
-          <p id="theme-title" class="text-3xs text-subtext0 font-mono tracking-[.14em] uppercase">
-            Theme
-          </p>
-          <p class="text-3xs text-overlay0 mt-1">Saved on this device immediately.</p>
-        </div>
+        <p id="theme-title" class="text-3xs text-subtext0 font-mono tracking-[.14em] uppercase">
+          Theme
+        </p>
         <div
           role="radiogroup"
           aria-labelledby="theme-title"
@@ -168,7 +165,7 @@
           bind:value={settings.endpoint}
           spellcheck="false"
           autocomplete="off"
-          placeholder="Leave empty to use ticket"
+          placeholder="From server ticket"
           class="border-surface1 bg-mantle placeholder:text-overlay0 focus:border-mauve h-11 w-full border px-3 font-mono text-xs outline-none"
         />
       </div>
@@ -240,9 +237,7 @@
             </div>
 
             <code class="text-2xs text-subtext0 block font-mono leading-5 break-all">
-              {settings.secret.trim()
-                ? await settings.draftEndpointId
-                : "Generated automatically when settings are saved"}
+              {settings.secret.trim() ? await settings.draftEndpointId : "Automatic"}
             </code>
 
             {#snippet pending()}
@@ -261,19 +256,16 @@
         <label
           for="settings-starred-key"
           class="text-3xs text-subtext0 mb-2 block font-mono tracking-[.14em] uppercase"
-          >Starred collection key</label
-        ><input
+        >
+          Sharing key for starred items
+        </label><input
           id="settings-starred-key"
           bind:value={settings.starredKey}
           spellcheck="false"
           autocomplete="off"
-          placeholder="Default: this client identity"
+          placeholder="Private to this client"
           class="border-surface1 bg-mantle placeholder:text-overlay0 focus:border-mauve h-11 w-full border px-3 font-mono text-xs outline-none"
         />
-        <p class="text-3xs text-overlay0 mt-1.5 leading-4">
-          Leave empty for a private collection tied to the Client Endpoint ID. Use the same custom
-          key on multiple clients to share one collection.
-        </p>
       </div>
 
       <section aria-labelledby="now-playing-title">
@@ -284,33 +276,16 @@
           Now playing
         </p>
         <label class="text-subtext0 mt-2 flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
-            bind:checked={App.titleFurigana}
-            aria-describedby="title-readings-help"
-            class="accent-mauve"
-          />
-          Show Japanese readings on the now-playing title
+          <input type="checkbox" bind:checked={App.titleFurigana} class="accent-mauve" />
+          Japanese title readings
         </label>
-        <p id="title-readings-help" class="text-3xs text-overlay0 mt-1.5 leading-4">
-          Saved on this device immediately. Furifont downloads on the first title with kanji (6.2
-          MiB). Lyrics use their own settings.
-        </p>
       </section>
 
       <section aria-labelledby="storage-title">
         <div class="flex items-center justify-between gap-3">
-          <div>
-            <p
-              id="storage-title"
-              class="text-4xs text-overlay0 font-mono tracking-[.14em] uppercase"
-            >
-              Offline cache
-            </p>
-            <p class="text-3xs text-overlay1 mt-1">
-              Downloaded albums are kept for offline playback; normal playback uses a memory cache.
-            </p>
-          </div>
+          <p id="storage-title" class="text-4xs text-overlay0 font-mono tracking-[.14em] uppercase">
+            Offline cache
+          </p>
           <button
             type="button"
             onclick={settings.refreshStorageInfo}
@@ -359,31 +334,26 @@
           <p class="text-3xs text-red mt-2" role="alert">{settings.storage.error}</p>
         {/if}
         <div class="border-surface0 mt-3 flex items-center justify-between gap-3 border-t pt-3">
-          <div class="min-w-0">
-            <p class="text-3xs text-subtext0">
-              Browser storage: {formatBytes(settings.storage.usage)} / {formatBytes(
-                settings.storage.quota,
-              )}
-            </p>
-            <p class="text-4xs text-overlay0 mt-1">
-              {settings.storage.persisted
-                ? "Persistent storage granted; the browser should not evict this cache automatically."
-                : "Storage may be evicted under pressure. Browser quota is managed automatically."}
-            </p>
-          </div>
-          {#if settings.storage.supported && !settings.storage.persisted}<button
+          <p class="text-3xs text-subtext0 min-w-0">
+            Browser storage: {formatBytes(settings.storage.usage)} / {formatBytes(
+              settings.storage.quota,
+            )}
+          </p>
+          {#if settings.storage.persisted}
+            <span class="text-4xs text-overlay0 font-mono">PERSISTENT</span>
+          {:else if settings.storage.supported}
+            <button
               type="button"
               onclick={settings.requestPersistentStorage}
               disabled={settings.storage.requesting}
               class="border-mauve text-4xs text-mauve hover:bg-mauve hover:text-crust shrink-0 border px-2 py-1.5 font-mono disabled:opacity-40"
-              >{settings.storage.requesting ? "REQUESTING…" : "KEEP OFFLINE"}</button
-            >{/if}
+            >
+              {settings.storage.requesting ? "REQUESTING…" : "KEEP OFFLINE"}
+            </button>
+          {/if}
         </div>
         <div class="border-surface0 mt-3 flex items-center justify-between gap-3 border-t pt-3">
-          <div>
-            <p class="text-3xs text-subtext0">Memory cache limit</p>
-            <p class="text-4xs text-overlay0 mt-1">Tracks kept in RAM for quick replay.</p>
-          </div>
+          <p class="text-3xs text-subtext0">Memory cache limit</p>
           <label class="text-3xs text-subtext0 flex shrink-0 items-center gap-2">
             <input
               type="number"

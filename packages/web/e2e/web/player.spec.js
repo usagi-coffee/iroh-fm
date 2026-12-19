@@ -29,13 +29,13 @@ test("switches the player theme immediately and remembers it on this device", as
   const player = page.locator("footer");
   const themeColor = page.locator('meta[name="theme-color"]');
   const dark = page.getByRole("radio", { name: "Dark" });
-  const light = page.getByRole("radio", { name: "Arisu Light" });
+  const light = page.getByRole("radio", { name: "Light", exact: true });
 
   await expect(root).toHaveCSS("color-scheme", "dark");
   await expect(player).toHaveCSS("background-color", "rgb(17, 17, 27)");
   await page.getByRole("link", { name: "Connection settings" }).click();
   await expect(dark).toBeChecked();
-  await page.getByText("Arisu Light").click();
+  await page.getByText("Light", { exact: true }).click();
   await expect(light).toBeChecked();
   await expect(root).toHaveCSS("color-scheme", "light");
   await expect(themeColor).toHaveAttribute("content", "#cdd1f2");
@@ -60,7 +60,7 @@ test("Japanese title readings are opt-in, local, and limited to the now-playing 
   const title = page.locator("footer").getByRole("button", { name, exact: true });
   const settings = page.getByRole("link", { name: "Connection settings" });
   const toggle = page.getByRole("checkbox", {
-    name: "Show Japanese readings on the now-playing title",
+    name: "Japanese title readings",
   });
   const font = /\/FurifontSans-Regular\.woff2$/;
   let fontRequests = 0;
