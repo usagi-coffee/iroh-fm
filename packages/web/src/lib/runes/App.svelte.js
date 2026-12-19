@@ -7,11 +7,23 @@ export class Application {
   library = new Library(this);
   player = new Player(this);
   starredKey = $state("");
+  #theme = $state(globalThis.document?.documentElement.dataset.theme ?? "dark");
   #titleFurigana = $state(false);
   #lyricsFurigana = $state(false);
   #lyricsMeanings = $state(false);
   identityInitialized = false;
   initialized = false;
+
+  get theme() {
+    return this.#theme;
+  }
+
+  /** @param {string} value */
+  set theme(value) {
+    this.#theme = value;
+    document.documentElement.dataset.theme = value;
+    localStorage.setItem("iroh-fm-theme", value);
+  }
 
   get titleFurigana() {
     return this.#titleFurigana;

@@ -39,11 +39,11 @@ function createDragImage(label, detail) {
     alignItems: "center",
     width: "16rem",
     padding: "0.55rem",
-    border: "1px solid rgba(203, 166, 247, 0.8)",
+    border: "1px solid color-mix(in srgb, var(--color-mauve) 80%, transparent)",
     borderRadius: "0.25rem",
-    color: "#cdd6f4",
-    background: "#181825",
-    boxShadow: "0 10px 30px rgba(0, 0, 0, 0.45)",
+    color: "var(--color-text)",
+    background: "var(--color-mantle)",
+    boxShadow: "0 10px 30px var(--float-shadow-color)",
     fontFamily: "ui-sans-serif, system-ui, sans-serif",
     pointerEvents: "none",
   });
@@ -56,8 +56,8 @@ function createDragImage(label, detail) {
     width: "1.75rem",
     height: "1.75rem",
     borderRadius: "0.2rem",
-    color: "#11111b",
-    background: "#cba6f7",
+    color: "var(--color-crust)",
+    background: "var(--color-mauve)",
     fontSize: "1rem",
     fontWeight: "700",
   });
@@ -68,7 +68,6 @@ function createDragImage(label, detail) {
   title.textContent = label;
   Object.assign(title.style, {
     overflow: "hidden",
-    color: "#cdd6f4",
     fontSize: "0.75rem",
     fontWeight: "700",
     textOverflow: "ellipsis",
@@ -79,7 +78,7 @@ function createDragImage(label, detail) {
   Object.assign(subtitle.style, {
     overflow: "hidden",
     marginTop: "0.15rem",
-    color: "#a6adc8",
+    color: "var(--color-subtext0)",
     fontSize: "0.625rem",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",

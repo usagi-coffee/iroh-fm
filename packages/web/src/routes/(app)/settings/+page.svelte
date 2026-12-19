@@ -16,8 +16,14 @@
   import CloseIcon from "virtual:icons/ri/close-line";
   import DeleteIcon from "virtual:icons/ri/delete-bin-line";
   import CopyIcon from "virtual:icons/ri/file-copy-line";
+  import MoonIcon from "virtual:icons/ri/moon-line";
+  import SunIcon from "virtual:icons/ri/sun-line";
 
   const settings = new Settings();
+  const themes = [
+    { value: "dark", label: "Dark", Icon: MoonIcon },
+    { value: "light", label: "Arisu Light", Icon: SunIcon },
+  ];
   let showSecret = $state(false);
   let endpointCopied = $state(false);
   let forcingUpdate = $state(false);
@@ -109,6 +115,30 @@
     </div>
 
     <div class="flex-1 space-y-5 p-5">
+      <div class="border-surface0 flex flex-wrap items-center justify-between gap-2 border-b pb-5">
+        <div>
+          <p id="theme-title" class="text-3xs text-subtext0 font-mono tracking-[.14em] uppercase">
+            Theme
+          </p>
+          <p class="text-3xs text-overlay0 mt-1">Saved on this device immediately.</p>
+        </div>
+        <div
+          role="radiogroup"
+          aria-labelledby="theme-title"
+          class="border-surface1 bg-mantle flex rounded-full border p-1"
+        >
+          {#each themes as { value, label, Icon }}
+            <label
+              class="text-subtext0 hover:bg-surface0 has-checked:bg-mauve has-checked:text-crust has-focus-visible:outline-mauve flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2"
+            >
+              <input type="radio" name="theme" {value} bind:group={App.theme} class="sr-only" />
+              <Icon class="text-sm" aria-hidden="true" />
+              {label}
+            </label>
+          {/each}
+        </div>
+      </div>
+
       <div>
         <label
           for="settings-ticket"

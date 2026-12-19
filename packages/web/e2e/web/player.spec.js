@@ -24,6 +24,35 @@ test("plays tracks and navigates forward and backward", async ({ page }) => {
   ).toHaveText("First Light");
 });
 
+test("switches the player theme immediately and remembers it on this device", async ({ page }) => {
+  const root = page.locator("html");
+  const player = page.locator("footer");
+  const themeColor = page.locator('meta[name="theme-color"]');
+  const dark = page.getByRole("radio", { name: "Dark" });
+  const light = page.getByRole("radio", { name: "Arisu Light" });
+
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await expect(player).toHaveCSS("background-color", "rgb(17, 17, 27)");
+  await page.getByRole("link", { name: "Connection settings" }).click();
+  await expect(dark).toBeChecked();
+  await page.getByText("Arisu Light").click();
+  await expect(light).toBeChecked();
+  await expect(root).toHaveCSS("color-scheme", "light");
+  await expect(themeColor).toHaveAttribute("content", "#cdd1f2");
+  await expect(player).toHaveCSS("background-color", "rgb(205, 209, 242)");
+
+  await page.reload();
+  await expect(light).toBeChecked();
+  await expect(player).toHaveCSS("color", "rgb(33, 30, 56)");
+  await light.press("ArrowLeft");
+  await expect(dark).toBeChecked();
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await expect(themeColor).toHaveAttribute("content", "#11111b");
+  await page.reload();
+  await expect(dark).toBeChecked();
+  await expect(player).toHaveCSS("background-color", "rgb(17, 17, 27)");
+});
+
 test("Japanese title readings are opt-in, local, and limited to the now-playing title", async ({
   page,
 }) => {

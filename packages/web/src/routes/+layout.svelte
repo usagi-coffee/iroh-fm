@@ -18,6 +18,7 @@
 <svelte:head>
   <title>iroh.fm</title>
   <meta name="description" content="A private iroh music player." />
+  <meta name="theme-color" content={App.theme === "light" ? "#cdd1f2" : "#11111b"} />
 </svelte:head>
 
 <div id="content" {@attach Updater.watch} {@attach App.connection.watch}>

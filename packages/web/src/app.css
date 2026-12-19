@@ -40,13 +40,13 @@
   --text-3xs: 0.6875rem;
   --text-4xs: 0.625rem;
   --text-5xs: 0.5625rem;
-  --shadow-float: 0 1.5rem 4.375rem rgb(0 0 0 / 0.45);
+  --shadow-float: 0 1.5rem 4.375rem var(--float-shadow-color);
 }
 
 @layer base {
   :root {
+    --float-shadow-color: rgb(0 0 0 / 0.45);
     --font-size: clamp(1rem, calc(0.95rem + 0.25vw), 1.125rem);
-    color-scheme: dark;
     font-family: var(--font-sans);
     font-size: var(--font-size);
     text-size-adjust: 100%;
@@ -85,5 +85,73 @@
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-surface2) var(--color-mantle);
+  }
+}
+
+:root[data-theme="light"] {
+  --color-rosewater: #ede3fa;
+  --color-flamingo: #f6adc8;
+  --color-pink: #80206e;
+  --color-mauve: #3b3867;
+  --color-red: #802449;
+  --color-maroon: #99143e;
+  --color-peach: #803a0a;
+  --color-yellow: #754618;
+  --color-green: #06433c;
+  --color-teal: #094964;
+  --color-sky: #bde6ff;
+  --color-sapphire: #004d74;
+  --color-blue: #233e89;
+  --color-lavender: #aabbe7;
+  --color-text: #211e38;
+  --color-subtext1: #2d3049;
+  --color-subtext0: #343356;
+  --color-overlay2: #343356;
+  --color-overlay1: #3c395a;
+  --color-overlay0: #474560;
+  --color-surface2: #65628d;
+  --color-surface1: #8784b1;
+  --color-surface0: #b9b6db;
+  --color-base: #dfe1f8;
+  --color-mantle: #d6cced;
+  --color-crust: #cdd1f2;
+  --float-shadow-color: rgb(59 56 103 / 0.25);
+
+  section.bg-base {
+    background-image: radial-gradient(
+      ellipse at 55% 40%,
+      var(--color-rosewater),
+      var(--color-base) 55%,
+      var(--color-crust)
+    );
+  }
+
+  header,
+  footer {
+    background-image: linear-gradient(
+      100deg,
+      var(--color-lavender),
+      var(--color-mantle) 60%,
+      var(--color-crust)
+    );
+  }
+
+  header .bg-surface0 {
+    box-shadow: inset 0 -2px var(--color-mauve);
+  }
+
+  :is(form, dialog) :is(input, textarea, button, a),
+  footer button {
+    border-radius: 0.3125rem;
+  }
+
+  footer .bg-text {
+    color: var(--color-flamingo);
+    border-radius: 50%;
+  }
+
+  /* Tailwind resolves text-base to the background color on these icons. */
+  svg.text-base {
+    color: inherit;
   }
 }
