@@ -48,5 +48,8 @@
       "@tauri-apps/api": "3.0.0-alpha.4",
       "@tauri-apps/cli": "3.0.0-alpha.7"
     }
+  },
+  "patchedDependencies": {
+    "typescript@7.1.2": "patches/typescript@7.1.2.patch"
   }
 }

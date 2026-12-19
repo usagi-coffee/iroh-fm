@@ -1,0 +1,18 @@
+diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
+index a6c04fb011db431381d39e8182c6aecb486cde3c..972e9c26ff54ece32b02eb8265bcc49b949f6ee5 100644
+--- a/dist/api/syncChannel.js
++++ b/dist/api/syncChannel.js
+@@ -140,6 +140,13 @@ export class SyncRpcChannel {
+             this.writeFd = fd;
+             this.pipeFd = fd;
+         }
++        else if (process.versions.bun) {
++            // Bun exposes a caller-owned duplex fd for extra sockets, but not for stdin/stdout.
++            this.child = Bun.spawn(["/bin/sh", "-c", 'exec "$0" "$@" <&3 >&3 3>&-', exe, ...args], {
++                stdio: ["ignore", "ignore", "inherit", "socket-fd"],
++            });
++            this.readFd = this.writeFd = this.pipeFd = this.child.stdio[3];
++        }
+         else {
+             // POSIX: use stdio pipe file descriptors directly.
+             this.child = spawn(exe, args, {
