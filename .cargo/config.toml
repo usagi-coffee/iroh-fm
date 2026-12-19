@@ -2,6 +2,8 @@
 rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
 
 [env]
+# Clang's Rust target triple misses Fedora's aarch64-redhat-linux libstdc++ headers.
+CXX_aarch64_unknown_linux_gnu = "g++"
 TS_RS_EXPORT_DIR = { value = "packages/client/src/generated", relative = true }
 TS_RS_IMPORT_EXTENSION = "js"
 TS_RS_LARGE_INT = "number"
