@@ -119,6 +119,8 @@ fn sync(audio: &mut DesktopAudio) {
 }
 
 pub(super) fn close(audio: &mut DesktopAudio) {
+    #[cfg(target_os = "linux")]
+    mpris::leave_server(audio);
     audio.generation = audio.generation.saturating_add(1);
     if let Some(player) = audio.player.take() {
         player.stop();
@@ -326,6 +328,8 @@ async fn start(
             .cloned()
             .ok_or_else(|| "desktop client is closed".to_string())?;
         let audio = &mut registry.audio;
+        #[cfg(target_os = "linux")]
+        mpris::leave_server(audio);
         audio.generation = audio.generation.saturating_add(1);
         audio.client_handle = client_handle;
         audio.queue = queue;

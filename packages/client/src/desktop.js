@@ -64,13 +64,21 @@ function readableNativeStream(streamHandle) {
   );
 }
 
+/** @typedef {import("./index.js").TrackMetadata} TrackMetadata */
+
+/** @param {TrackMetadata} track */
+function metadata({ id, title, artist, album, duration_seconds, cover_art_id }) {
+  return { id, title, artist, album, duration_seconds, cover_art_id };
+}
+
 class DesktopInner {
-  /** @param {{handle: number, endpointId: string, remoteId: string, mpris?: boolean}} connection */
+  /** @param {{handle: number, endpointId: string, remoteId: string, mpris?: boolean, serverMpris?: boolean}} connection */
   constructor(connection) {
     this.handle = connection.handle;
     this.endpointId = connection.endpointId;
     this.remoteId = connection.remoteId;
     this.mpris = connection.mpris;
+    this.serverMpris = connection.serverMpris;
     this.native = true;
     this.nativePlayback = true;
     this.info = { path_type: "unknown", address: "", received_bytes: 0 };
@@ -147,7 +155,7 @@ class DesktopInner {
 
   /**
    * @param {{id: string}} track
-   * @param {Array<Pick<import("./types.js").TrackData, "id" | "title" | "artist" | "album" | "duration_seconds" | "cover_art_id">>} queue
+   * @param {TrackMetadata[]} queue
    * @param {{position: number, paused: boolean}} [start]
    */
   async playNative(track, queue, start) {
@@ -157,15 +165,9 @@ class DesktopInner {
       onMetadata = new Channel((/** @type {number} */ index) => {
         const current = queue[index];
         if (!current || this.closed) return;
-        const { id, title, artist, album, duration_seconds, cover_art_id } = current;
-        void this.playerCommand("metadata", {
-          id,
-          title,
-          artist,
-          album,
-          duration_seconds,
-          cover_art_id,
-        }).catch((error) => console.warn("[desktop] failed to send track metadata", error));
+        void this.playerCommand("metadata", metadata(current)).catch((error) =>
+          console.warn("[desktop] failed to send track metadata", error),
+        );
       });
     }
     return invoke("desktop_play", {
@@ -174,6 +176,31 @@ class DesktopInner {
       queue: queue.map(({ id }) => id),
       onMetadata,
       ...start,
+    });
+  }
+
+  /** @param {import("./index.js").ServerOutput | null} output */
+  async syncServerPlayback(output) {
+    if (!this.serverMpris || this.closed) return;
+    const { Channel, invoke } = await import("@tauri-apps/api/core");
+    let onCommand;
+    if (!output) this.serverChannel = null;
+    else if (!this.serverChannel) {
+      const { onCommand: dispatch } = output;
+      const channel = new Channel(
+        (/** @type {import("./types.js").RemotePlaybackCommand} */ command) => {
+          if (!this.closed && this.serverChannel === channel) dispatch(command);
+        },
+      );
+      this.serverChannel = channel;
+      onCommand = channel;
+    }
+    return invoke("desktop_sync_server_playback", {
+      handle: this.handle,
+      playback: output?.playback ?? null,
+      track: output?.track ? metadata(output.track) : null,
+      seeked: output?.seeked ?? false,
+      onCommand,
     });
   }
 

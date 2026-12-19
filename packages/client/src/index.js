@@ -203,6 +203,16 @@ async function loadWasm() {
   return modulePromise;
 }
 
+/** @typedef {Pick<import("./types.js").TrackData, "id" | "title" | "artist" | "album" | "duration_seconds" | "cover_art_id">} TrackMetadata */
+
+/**
+ * @typedef {object} ServerOutput
+ * @property {import("./types.js").RemotePlaybackState} playback
+ * @property {TrackMetadata | null} track
+ * @property {boolean} seeked
+ * @property {(command: import("./types.js").RemotePlaybackCommand) => void} onCommand
+ */
+
 export class MusicClient {
   /** @param {any} inner */
   constructor(inner) {
@@ -404,6 +414,11 @@ export class MusicClient {
   /** @param {{includeQueue?: boolean}} [options] */
   playerState(options) {
     return this.inner.playerState(options);
+  }
+
+  /** @param {ServerOutput | null} output */
+  async syncServerPlayback(output) {
+    await this.inner.syncServerPlayback?.(output);
   }
 
   /** @param {boolean} offlineOnly */

@@ -12,6 +12,7 @@ commands.allow = [
   "desktop_play",
   "desktop_player_state",
   "desktop_player_command",
+  "desktop_sync_server_playback",
   "desktop_cached_track_ids",
   "desktop_cache_track",
   "desktop_cache_progress",

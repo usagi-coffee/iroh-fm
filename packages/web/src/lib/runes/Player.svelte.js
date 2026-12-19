@@ -120,6 +120,7 @@ export class Player {
 
   leaveRemote() {
     this.remote = null;
+    this.syncServerPlayback(null);
     this.syncServerVolumeKeys(null);
     Object.assign(this, this.#localSettings);
   }
@@ -133,8 +134,24 @@ export class Player {
       });
   }
 
+  /** @param {import('@iroh-fm/client/types').RemotePlaybackState | null} playback */
+  syncServerPlayback(playback, seeked = false) {
+    const client = this.app.connection.client;
+    if (!client || !("syncServerPlayback" in client)) return;
+    void client
+      .syncServerPlayback(
+        playback && {
+          playback,
+          track: this.currentTrack,
+          seeked,
+          onCommand: (command) => void this.serverCommand(command),
+        },
+      )
+      .catch((error) => console.warn("[player] MPRIS update failed", error));
+  }
+
   /** @param {import('@iroh-fm/client/types').RemotePlaybackState} state */
-  applyRemoteState(state) {
+  applyRemoteState(state, seeked = false) {
     const track = state.track_id ? (this.app.library.tracksById.get(state.track_id) ?? null) : null;
     if (track && this.currentTrack?.id !== track.id) this.app.library.selectedTrackId = track.id;
     this.currentTrack = track;
@@ -146,6 +163,7 @@ export class Player {
     this.repeat = state.repeat;
     this.shuffle = state.shuffle;
     this.audioLoading = false;
+    this.syncServerPlayback(state, seeked);
     if (state.error) this.error = state.error;
   }
 
@@ -159,7 +177,7 @@ export class Player {
     try {
       const state = await remote.send(command);
       if (this.remote === remote && !this.switchingOutput && !remote.busy)
-        this.applyRemoteState(state);
+        this.applyRemoteState(state, typeof command === "object" && "Seek" in command);
     } catch (error) {
       if (this.remote === remote && !this.switchingOutput) {
         this.syncServerVolumeKeys(null);

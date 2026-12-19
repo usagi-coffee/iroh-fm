@@ -66,6 +66,10 @@ class DesktopInner extends NativeFixtureClient {
     return JSON.stringify(super.connectionInfo());
   }
 
+  syncServerPlayback(output) {
+    this.serverOutput = output;
+  }
+
   fetchCover() {
     return Promise.resolve(coverMedia());
   }

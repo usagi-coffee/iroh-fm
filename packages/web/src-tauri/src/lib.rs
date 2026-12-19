@@ -77,6 +77,8 @@ struct Connected {
     remote_id: String,
     #[cfg(target_os = "linux")]
     mpris: bool,
+    #[cfg(target_os = "linux")]
+    server_mpris: bool,
 }
 
 #[derive(Serialize)]
@@ -163,6 +165,8 @@ async fn desktop_connect(
             remote_id: client.remote_id().to_string(),
             #[cfg(target_os = "linux")]
             mpris: true,
+            #[cfg(target_os = "linux")]
+            server_mpris: true,
         };
         registry.clients.insert(handle, client);
         connected
@@ -594,6 +598,8 @@ pub fn run() {
             desktop_play,
             desktop_player_state,
             desktop_player_command,
+            #[cfg(target_os = "linux")]
+            player::mpris::desktop_sync_server_playback,
             desktop_cached_track_ids,
             desktop_cache_track,
             desktop_cache_progress,

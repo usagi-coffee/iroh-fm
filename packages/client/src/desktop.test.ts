@@ -50,3 +50,47 @@ test("Desktop sends only the requested queue item's metadata when MPRIS is avail
     else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+test("Desktop keeps one MPRIS command channel for the selected server output", async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: { crypto }, configurable: true });
+  const updates: Array<{ onCommand?: Channel<string>; track?: unknown; playback: unknown }> = [];
+  const commands: unknown[] = [];
+  try {
+    mockIPC((command, args) => {
+      if (command === "desktop_connect") return { handle: 7, serverMpris: true };
+      if (command === "desktop_sync_server_playback")
+        updates.push(args as (typeof updates)[number]);
+    });
+    const client = await connectDesktop({});
+    const playback = {
+      track_id: queue[0]!.id,
+      playing: true,
+      position: 5,
+      duration: 120,
+      volume: 0.25,
+      repeat: false,
+      shuffle: false,
+      error: null,
+    };
+    const output = {
+      playback,
+      track: queue[0]!,
+      seeked: false,
+      onCommand: (command: unknown) => commands.push(command),
+    };
+    await client.syncServerPlayback(output);
+    await client.syncServerPlayback({ ...output, playback: { ...playback, position: 6 } });
+    expect(updates[0]).toMatchObject({ handle: 7, playback, track: queue[0] });
+    expect(updates[1]!.onCommand).toBeUndefined();
+    updates[0]!.onCommand!.onmessage("Next");
+    await client.syncServerPlayback(null);
+    expect(updates[2]!.playback).toBeNull();
+    updates[0]!.onCommand!.onmessage("Stop");
+    expect(commands).toEqual(["Next"]);
+  } finally {
+    clearMocks();
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
