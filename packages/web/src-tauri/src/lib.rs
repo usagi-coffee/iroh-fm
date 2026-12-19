@@ -75,6 +75,8 @@ struct Connected {
     handle: u64,
     endpoint_id: String,
     remote_id: String,
+    #[cfg(target_os = "linux")]
+    mpris: bool,
 }
 
 #[derive(Serialize)]
@@ -159,6 +161,8 @@ async fn desktop_connect(
             handle,
             endpoint_id: client.endpoint_id().to_string(),
             remote_id: client.remote_id().to_string(),
+            #[cfg(target_os = "linux")]
+            mpris: true,
         };
         registry.clients.insert(handle, client);
         connected
@@ -195,7 +199,12 @@ async fn desktop_cover_art(
         .lock()
         .map_err(|_| "desktop native registry lock poisoned".to_string())?
         .offline_only;
-    cover::fetch(client, cover_art_id, full_quality, offline_only).await
+    let response = cover::fetch(client, &cover_art_id, full_quality, offline_only).await?;
+    #[cfg(target_os = "linux")]
+    if !full_quality {
+        player::mpris::cover_available(&state, handle, &cover_art_id);
+    }
+    Ok(response)
 }
 
 #[tauri::command]
@@ -543,6 +552,7 @@ pub fn run() {
                         );
                 }
                 window.build()?;
+                player::mpris::start(app.state::<DesktopState>().inner().clone());
             }
 
             #[cfg(debug_assertions)]

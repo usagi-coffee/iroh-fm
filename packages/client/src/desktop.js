@@ -65,11 +65,12 @@ function readableNativeStream(streamHandle) {
 }
 
 class DesktopInner {
-  /** @param {{handle: number, endpointId: string, remoteId: string}} connection */
+  /** @param {{handle: number, endpointId: string, remoteId: string, mpris?: boolean}} connection */
   constructor(connection) {
     this.handle = connection.handle;
     this.endpointId = connection.endpointId;
     this.remoteId = connection.remoteId;
+    this.mpris = connection.mpris;
     this.native = true;
     this.nativePlayback = true;
     this.info = { path_type: "unknown", address: "", received_bytes: 0 };
@@ -146,14 +147,32 @@ class DesktopInner {
 
   /**
    * @param {{id: string}} track
-   * @param {Array<{id: string}>} queue
+   * @param {Array<Pick<import("./types.js").TrackData, "id" | "title" | "artist" | "album" | "duration_seconds" | "cover_art_id">>} queue
    * @param {{position: number, paused: boolean}} [start]
    */
-  playNative(track, queue, start) {
+  async playNative(track, queue, start) {
+    let onMetadata;
+    if (this.mpris) {
+      const { Channel } = await import("@tauri-apps/api/core");
+      onMetadata = new Channel((/** @type {number} */ index) => {
+        const current = queue[index];
+        if (!current || this.closed) return;
+        const { id, title, artist, album, duration_seconds, cover_art_id } = current;
+        void this.playerCommand("metadata", {
+          id,
+          title,
+          artist,
+          album,
+          duration_seconds,
+          cover_art_id,
+        }).catch((error) => console.warn("[desktop] failed to send track metadata", error));
+      });
+    }
     return invoke("desktop_play", {
       handle: this.handle,
       trackId: track.id,
       queue: queue.map(({ id }) => id),
+      onMetadata,
       ...start,
     });
   }

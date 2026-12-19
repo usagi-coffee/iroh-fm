@@ -33,23 +33,42 @@ fn payload(content_type: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(payload)
 }
 
-fn valid_payload(payload: &[u8]) -> bool {
-    let Some(length) = payload.get(..2) else {
-        return false;
-    };
+fn image_bytes(payload: &[u8]) -> Option<&[u8]> {
+    let length = payload.get(..2)?;
     let content_type_len = u16::from_be_bytes([length[0], length[1]]) as usize;
-    payload.len() > 2 + content_type_len
+    payload
+        .get(2 + content_type_len..)
+        .filter(|bytes| !bytes.is_empty())
+}
+
+#[cfg(target_os = "linux")]
+pub(super) async fn thumbnail(
+    remote_id: &str,
+    cover_art_id: &str,
+) -> Option<tempfile::NamedTempFile> {
+    use std::io::Write;
+
+    // The cache file includes an IPC header. MPRIS consumers need a plain image.
+    let data = tokio::fs::read(cache_path(remote_id, cover_art_id, false))
+        .await
+        .ok()?;
+    let mut image = tempfile::Builder::new()
+        .prefix("iroh-fm-")
+        .tempfile()
+        .ok()?;
+    image.write_all(image_bytes(&data)?).ok()?;
+    Some(image)
 }
 
 pub(super) async fn fetch(
     client: Client,
-    cover_art_id: String,
+    cover_art_id: &str,
     full_quality: bool,
     offline_only: bool,
 ) -> Result<Response, String> {
-    let path = cache_path(&client.remote_id().to_string(), &cover_art_id, full_quality);
+    let path = cache_path(&client.remote_id().to_string(), cover_art_id, full_quality);
     if let Ok(payload) = tokio::fs::read(&path).await
-        && valid_payload(&payload)
+        && image_bytes(&payload).is_some()
     {
         return Ok(Response::new(payload));
     }
@@ -59,7 +78,7 @@ pub(super) async fn fetch(
 
     let response = client
         .request(BackendRequest::GetCoverArt {
-            cover_art_id: CoverArtId(cover_art_id),
+            cover_art_id: CoverArtId(cover_art_id.to_owned()),
             full_quality,
         })
         .await
@@ -119,10 +138,10 @@ mod tests {
         );
 
         let payload = payload("image/webp", &[1, 2, 3]).unwrap();
-        assert!(valid_payload(&payload));
+        assert_eq!(image_bytes(&payload), Some([1, 2, 3].as_slice()));
         assert_eq!(u16::from_be_bytes([payload[0], payload[1]]), 10);
         assert_eq!(&payload[2..12], b"image/webp");
         assert_eq!(&payload[12..], &[1, 2, 3]);
-        assert!(!valid_payload(&payload[..12]));
+        assert_eq!(image_bytes(&payload[..12]), None);
     }
 }

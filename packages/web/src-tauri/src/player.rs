@@ -8,9 +8,12 @@ use std::{
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::{DesktopState, track};
+
+#[cfg(target_os = "linux")]
+pub(super) mod mpris;
 
 const CROSSFADE: Duration = Duration::from_millis(1_500);
 const CROSSFADE_STEPS: u32 = 30;
@@ -26,12 +29,19 @@ pub(super) struct DesktopTransfer {
     pub(super) memory_cached: bool,
 }
 
+#[derive(Clone, Default)]
+struct Queue {
+    ids: Vec<String>,
+    #[cfg(target_os = "linux")]
+    on_metadata: Option<tauri::ipc::Channel<usize>>,
+}
+
 pub(super) struct DesktopAudio {
     device: Option<MixerDeviceSink>,
     player: Option<Arc<Player>>,
     pub(super) client_handle: u64,
     generation: u64,
-    queue: Vec<String>,
+    queue: Queue,
     active: VecDeque<usize>,
     prefetching: Option<usize>,
     loading: bool,
@@ -39,6 +49,8 @@ pub(super) struct DesktopAudio {
     repeat: bool,
     shuffle: bool,
     pub(super) transfers: HashMap<String, DesktopTransfer>,
+    #[cfg(target_os = "linux")]
+    mpris: mpris::Integration,
 }
 
 impl Default for DesktopAudio {
@@ -48,7 +60,7 @@ impl Default for DesktopAudio {
             player: None,
             client_handle: 0,
             generation: 0,
-            queue: Vec::new(),
+            queue: Queue::default(),
             active: VecDeque::new(),
             prefetching: None,
             loading: false,
@@ -56,6 +68,8 @@ impl Default for DesktopAudio {
             repeat: false,
             shuffle: false,
             transfers: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            mpris: mpris::Integration::default(),
         }
     }
 }
@@ -100,6 +114,8 @@ fn sync_active(active: &mut VecDeque<usize>, remaining: usize) {
 fn sync(audio: &mut DesktopAudio) {
     let remaining = audio.player.as_ref().map_or(0, |player| player.len());
     sync_active(&mut audio.active, remaining);
+    #[cfg(target_os = "linux")]
+    mpris::sync(audio);
 }
 
 pub(super) fn close(audio: &mut DesktopAudio) {
@@ -111,14 +127,72 @@ pub(super) fn close(audio: &mut DesktopAudio) {
     // disconnect. A later play request will open a completely new device.
     audio.device.take();
     audio.active.clear();
-    audio.queue.clear();
+    audio.queue = Queue::default();
     audio.prefetching = None;
     audio.loading = false;
+    sync(audio);
 }
 
 pub(super) fn close_native(state: &DesktopState) {
     if let Ok(mut registry) = state.0.lock() {
         close(&mut registry.audio);
+    }
+}
+
+impl DesktopAudio {
+    fn track_id(&self) -> Option<&String> {
+        self.active
+            .front()
+            .and_then(|index| self.queue.ids.get(*index))
+    }
+
+    fn playing(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| !player.is_paused() && !player.empty())
+    }
+
+    fn position(&self) -> Duration {
+        self.player
+            .as_ref()
+            .map_or(Duration::ZERO, |player| player.get_pos())
+    }
+
+    fn adjacent(&self, next: bool) -> Result<usize, String> {
+        let len = self.queue.ids.len();
+        if len == 0 {
+            return Err("desktop playback queue is empty".to_string());
+        }
+        let current = self.active.front().copied().unwrap_or(0);
+        Ok((current + if next { 1 } else { len - 1 }) % len)
+    }
+
+    fn set_paused(&self, paused: bool) {
+        if let Some(player) = &self.player {
+            if paused {
+                player.pause();
+            } else {
+                player.play();
+            }
+        }
+    }
+
+    fn seek(&self, position: Duration) -> Result<(), String> {
+        if let Some(player) = &self.player {
+            player
+                .try_seek(position)
+                .map_err(|error| error.to_string())?;
+            #[cfg(target_os = "linux")]
+            self.mpris.seeked(position);
+        }
+        Ok(())
+    }
+
+    fn set_volume(&mut self, value: f64) {
+        self.volume = value.clamp(0.0, 1.0) as f32;
+        if let Some(player) = &self.player {
+            player.set_volume(self.volume);
+        }
     }
 }
 
@@ -137,22 +211,12 @@ fn snapshot(
     }
     DesktopPlayerState {
         generation: audio.generation,
-        track_id: audio
-            .active
-            .front()
-            .and_then(|index| audio.queue.get(*index))
-            .cloned(),
-        queue: include_queue.then(|| audio.queue.clone()),
+        track_id: audio.track_id().cloned(),
+        queue: include_queue.then(|| audio.queue.ids.clone()),
         current_index: include_queue.then_some(current_index),
-        playing: audio
-            .player
-            .as_ref()
-            .is_some_and(|player| !player.is_paused() && !player.empty()),
+        playing: audio.playing(),
         loading: audio.loading,
-        position: audio
-            .player
-            .as_ref()
-            .map_or(0.0, |player| player.get_pos().as_secs_f64()),
+        position: audio.position().as_secs_f64(),
         duration: 0.0,
         repeat: audio.repeat,
         shuffle: audio.shuffle,
@@ -162,11 +226,11 @@ fn snapshot(
 }
 
 fn next_prefetch_index(audio: &DesktopAudio) -> Option<usize> {
-    if audio.queue.len() < 2 || audio.active.len() >= 2 || audio.prefetching.is_some() {
+    if audio.queue.ids.len() < 2 || audio.active.len() >= 2 || audio.prefetching.is_some() {
         return None;
     }
     let current = audio.active.front().copied()?;
-    let next = (current + 1) % audio.queue.len();
+    let next = (current + 1) % audio.queue.ids.len();
     (!audio.active.contains(&next)).then_some(next)
 }
 
@@ -185,7 +249,7 @@ fn schedule_prefetch(state: DesktopState, client_handle: u64) {
         (
             audio.generation,
             next,
-            audio.queue[next].clone(),
+            audio.queue.ids[next].clone(),
             registry.clients.get(&client_handle).cloned(),
         )
     };
@@ -232,7 +296,7 @@ fn monitor_queue(state: DesktopState, client_handle: u64, generation: u64) {
                     false
                 } else {
                     sync(audio);
-                    audio.player.is_some() && !audio.queue.is_empty()
+                    audio.player.is_some() && !audio.queue.ids.is_empty()
                 }
             };
             if !running {
@@ -246,11 +310,11 @@ fn monitor_queue(state: DesktopState, client_handle: u64, generation: u64) {
 async fn start(
     state: DesktopState,
     client_handle: u64,
-    queue: Vec<String>,
+    queue: Queue,
     selected: usize,
     position: Duration,
     paused: bool,
-) -> Result<DesktopPlayerState, String> {
+) -> Result<(), String> {
     let (generation, client, track_id) = {
         let mut registry = state
             .0
@@ -270,6 +334,7 @@ async fn start(
         audio.loading = true;
         let track_id = audio
             .queue
+            .ids
             .get(selected)
             .cloned()
             .ok_or_else(|| "selected track is not in the desktop queue".to_string())?;
@@ -278,7 +343,7 @@ async fn start(
     let source = track::download(state.clone(), client, track_id.clone())
         .await
         .and_then(decoder)?;
-    let (result, outgoing, incoming) = {
+    let (outgoing, incoming) = {
         let mut registry = state
             .0
             .lock()
@@ -315,7 +380,8 @@ async fn start(
         audio.active.push_back(selected);
         audio.loading = false;
         log::info!("desktop player started track_id={track_id}");
-        (snapshot(audio, true, true), outgoing, player)
+        sync(audio);
+        (outgoing, player)
     };
     if let Some(outgoing) = outgoing {
         let fade_state = state.clone();
@@ -342,18 +408,22 @@ async fn start(
     }
     schedule_prefetch(state.clone(), client_handle);
     monitor_queue(state, client_handle, generation);
-    Ok(result)
+    Ok(())
 }
 
 #[tauri::command]
-pub(super) async fn desktop_play(
-    state: State<'_, DesktopState>,
+pub(super) async fn desktop_play<R: tauri::Runtime>(
+    webview: tauri::Webview<R>,
     handle: u64,
     track_id: String,
     queue: Vec<String>,
     position: Option<f64>,
     paused: Option<bool>,
+    on_metadata: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<DesktopPlayerState, String> {
+    let state = webview.state::<DesktopState>();
+    #[cfg(not(target_os = "linux"))]
+    let _ = on_metadata;
     let selected = queue
         .iter()
         .position(|id| id == &track_id)
@@ -363,12 +433,17 @@ pub(super) async fn desktop_play(
     start(
         (*state).clone(),
         handle,
-        queue,
+        Queue {
+            ids: queue,
+            #[cfg(target_os = "linux")]
+            on_metadata: on_metadata.map(|id| id.channel_on(webview.clone())),
+        },
         selected,
         position,
         paused.unwrap_or(false),
     )
-    .await
+    .await?;
+    desktop_player_state(state, handle, Some(true)).await
 }
 
 #[tauri::command]
@@ -418,52 +493,32 @@ pub(super) async fn desktop_player_command(
             .map_err(|_| "desktop native registry lock poisoned".to_string())?;
         let audio = &mut registry.audio;
         sync(audio);
-        match command.as_str() {
-            "next" | "previous" => {
-                if audio.queue.is_empty() {
-                    return Err("desktop playback queue is empty".to_string());
-                }
-                let current = audio.active.front().copied().unwrap_or(0);
-                let offset = if command == "next" {
-                    1
-                } else {
-                    audio.queue.len() - 1
-                };
-                Some(((current + offset) % audio.queue.len(), audio.queue.clone()))
+        let switch = match command.as_str() {
+            #[cfg(target_os = "linux")]
+            "metadata" => {
+                mpris::set_metadata(audio, handle, payload)?;
+                None
             }
+            "next" | "previous" => Some((audio.adjacent(command == "next")?, audio.queue.clone())),
             "toggle" => {
-                if let Some(player) = &audio.player {
-                    if player.is_paused() {
-                        player.play()
-                    } else {
-                        player.pause()
-                    }
-                }
+                audio.set_paused(audio.playing());
                 None
             }
             "seek" => {
-                if let Some(player) = &audio.player {
-                    player
-                        .try_seek(Duration::from_secs_f64(
-                            payload
-                                .get("seconds")
-                                .and_then(Value::as_f64)
-                                .unwrap_or(0.0)
-                                .max(0.0),
-                        ))
-                        .map_err(|error| error.to_string())?;
-                }
+                audio.seek(
+                    Duration::try_from_secs_f64(
+                        payload
+                            .get("seconds")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0)
+                            .max(0.0),
+                    )
+                    .map_err(|_| "invalid playback position".to_string())?,
+                )?;
                 None
             }
             "volume" => {
-                audio.volume = payload
-                    .get("value")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.5)
-                    .clamp(0.0, 1.0) as f32;
-                if let Some(player) = &audio.player {
-                    player.set_volume(audio.volume)
-                }
+                audio.set_volume(payload.get("value").and_then(Value::as_f64).unwrap_or(0.5));
                 None
             }
             "repeat" => {
@@ -487,10 +542,13 @@ pub(super) async fn desktop_player_command(
                 None
             }
             _ => return Err(format!("unsupported desktop player command: {command}")),
-        }
+        };
+        #[cfg(target_os = "linux")]
+        mpris::settings_changed(audio, &command);
+        switch
     };
     if let Some((selected, queue)) = switch {
-        return start(
+        start(
             (*state).clone(),
             handle,
             queue,
@@ -498,7 +556,8 @@ pub(super) async fn desktop_player_command(
             Duration::ZERO,
             false,
         )
-        .await;
+        .await?;
+        return desktop_player_state(state, handle, Some(true)).await;
     }
     let mut registry = state
         .0
@@ -514,7 +573,10 @@ mod tests {
     #[test]
     fn compact_state_omits_queue_and_drains_completed_transfers() {
         let mut audio = DesktopAudio {
-            queue: vec!["first".into(), "second".into()],
+            queue: Queue {
+                ids: vec!["first".into(), "second".into()],
+                ..Queue::default()
+            },
             transfers: HashMap::from([
                 (
                     "first".into(),
@@ -548,7 +610,7 @@ mod tests {
         assert!(audio.transfers.contains_key("second"));
 
         let full = snapshot(&mut audio, true, false);
-        assert_eq!(full.queue.as_deref(), Some(audio.queue.as_slice()));
+        assert_eq!(full.queue.as_deref(), Some(audio.queue.ids.as_slice()));
         assert!(full.current_index.is_some());
     }
 
@@ -566,7 +628,10 @@ mod tests {
     #[test]
     fn automatic_advance_opens_another_prefetch_slot() {
         let mut audio = DesktopAudio {
-            queue: vec!["first".into(), "second".into(), "third".into()],
+            queue: Queue {
+                ids: vec!["first".into(), "second".into(), "third".into()],
+                ..Queue::default()
+            },
             active: VecDeque::from([0, 1]),
             ..DesktopAudio::default()
         };
