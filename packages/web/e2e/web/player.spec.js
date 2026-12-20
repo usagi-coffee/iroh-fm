@@ -588,6 +588,36 @@ test("centers the sidebar for explicit track and album-header play clicks", asyn
   await expect.poll(() => albumCenterOffset(headerAlbum)).toBeLessThan(15);
 });
 
+test("jumps to the playing album and leaves the sidebar free to scroll", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "web", "This needs the large library and the sidebar.");
+  // A fractional third of the window, with a scrollbar that takes up space as in Qt WebEngine.
+  await page.setViewportSize({ width: 1706, height: 900 });
+  await page.evaluate(() => localStorage.setItem("iroh-fm-e2e-album-count", "500"));
+  await page.reload();
+  await page.addStyleTag({ content: "[data-virtual-viewport] { scrollbar-gutter: stable; }" });
+  await expect(page.getByText("500 / 500", { exact: true })).toBeVisible();
+
+  const tracks = page.locator("section.bg-base [data-virtual-viewport]");
+  await tracks.evaluate((viewport) => (viewport.scrollTop = viewport.scrollHeight / 2));
+  await page.getByRole("button", { name: "Play album Test Album 251" }).click();
+
+  const sidebar = page.locator("[data-virtual-viewport]").last();
+  const album = page.locator('[data-album-id="album-251"]');
+  await expect(album).toBeInViewport();
+  const position = () => sidebar.evaluate((viewport) => viewport.scrollTop);
+  const centered = await position();
+  await sidebar.hover();
+  expect(await albumCenterOffset(album)).toBeLessThan(15);
+
+  await page.mouse.wheel(0, 600);
+  await expect.poll(position).toBe(centered + 600);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(position).toBe(centered);
+  expect(await albumCenterOffset(album)).toBeLessThan(15);
+});
+
 test("centers album navigation on mobile", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "android", "This exercises the mobile native player.");
   await page.evaluate(() => {

@@ -121,10 +121,11 @@
         getComputedStyle(document.documentElement).fontSize,
       );
       if (!Number.isFinite(measuredFontSize)) return;
-      if (gridWidth !== width) gridWidth = width;
-      if (rootFontSize !== measuredFontSize) rootFontSize = measuredFontSize;
+      // Reading these values here would reattach the observer on every size change.
+      gridWidth = width;
+      rootFontSize = measuredFontSize;
     };
-    update(node.clientWidth);
+    update(node.getBoundingClientRect().width);
     const observer = new ResizeObserver((entries) => {
       pendingWidth = entries[0]?.contentRect.width ?? 0;
       if (frame) return;
