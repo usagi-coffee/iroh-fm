@@ -342,7 +342,7 @@
   {@attach globalTrackKeybinds}
   class="bg-base flex h-full min-h-0 w-full flex-col"
 >
-  <div class="border-surface0 bg-mantle flex h-10 shrink-0 items-center gap-3 border-b pl-3">
+  <div class="track-filter border-surface0 bg-mantle flex h-10 shrink-0 items-center gap-3 border-b pl-3">
     <SearchIcon class="text-sm" />
     <input
       {@attach focusRequestedFilter}
@@ -385,7 +385,7 @@
   </div>
 
   <div
-    class="border-surface0 bg-mantle text-4xs text-overlay0 tablet-xl:grid hidden h-7 shrink-0 grid-cols-[2.25rem_minmax(7rem,.55fr)_minmax(10rem,1fr)_minmax(7rem,.5fr)_3.2rem] items-center border-b px-2 font-mono tracking-wider uppercase"
+    class="track-columns border-surface0 bg-mantle text-4xs text-overlay0 tablet-xl:grid hidden h-7 shrink-0 grid-cols-[2.25rem_minmax(7rem,.55fr)_minmax(10rem,1fr)_minmax(7rem,.5fr)_3.2rem] items-center border-b px-2 font-mono tracking-wider uppercase"
   >
     <span>#</span><span>Album</span><span>Title</span><span>Artist</span><span class="text-right"
       >Time</span
@@ -426,7 +426,7 @@
                   item.album?.id ?? item.key,
                   event,
                 )}
-              class="border-surface1 bg-mantle hover:bg-surface0 flex h-7 w-full items-center gap-2 border-y px-2 text-left transition select-none"
+              class="album-heading border-surface1 bg-mantle hover:bg-surface0 flex h-7 w-full items-center gap-2 border-y px-2 text-left transition select-none"
               aria-label={`Play album ${item.title}`}
             >
               <Cover
@@ -459,6 +459,7 @@
               role="row"
               tabindex="0"
               aria-selected={selected}
+              aria-current={playing ? "true" : undefined}
               onclick={() => (App.library.selectedTrackId = item.track.id)}
               ondblclick={() => playTrackFromList(item.track)}
               oncontextmenu={(event) => openTrackActions(item.track, event)}
