@@ -55,10 +55,11 @@ export class Player {
     );
   }
 
-  async toggleRemote() {
+  async toggleRemote({ startup = false } = {}) {
     const client = this.app.connection.client;
     if (
       !client ||
+      (startup && this.remote) ||
       !this.app.connection.remotePlaybackAvailable ||
       this.app.library.offlineOnly ||
       this.app.library.changingOfflineMode ||
@@ -74,7 +75,7 @@ export class Player {
     try {
       // Join an existing server queue without replacing another listener's music.
       const state = await remote.send(returningToDevice ? "TakeQueue" : "State");
-      if (!current()) return;
+      if (!current() || (startup && !state.playing)) return;
       if (returningToDevice) {
         this.reset();
         this.leaveRemote();
@@ -111,7 +112,7 @@ export class Player {
           this.leaveRemote();
           this.error =
             "Switched to this device. The server could not confirm that playback stopped.";
-        } else this.error = friendlyError(error, "Could not switch playback output.");
+        } else if (!startup) this.error = friendlyError(error, "Could not switch playback output.");
       }
     } finally {
       if (current()) this.switchingOutput = false;

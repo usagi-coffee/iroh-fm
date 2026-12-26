@@ -235,6 +235,7 @@ export class FixtureClient {
       repeat: false,
       shuffle: false,
       error: null,
+      ...globalThis.__IROH_FM_E2E_SERVER_PLAYER__,
     });
     const taken = command === "TakeQueue" ? { ...state, queue: [...state.queue] } : null;
     if (command.Play && !(command.Play.if_idle && state.track_id)) {

@@ -203,6 +203,39 @@ test("gives lower volumes more slider range", async ({ page }, testInfo) => {
   await expect(volume).toHaveValue("0.5");
 });
 
+for (const playing of [true, false]) {
+  test(`startup ${playing ? "joins playing" : "ignores paused"} server speakers`, async ({
+    page,
+  }) => {
+    await page.addInitScript((playing) => {
+      localStorage.setItem("iroh-fm-e2e-remote", "true");
+      globalThis.__IROH_FM_E2E_SERVER_PLAYER__ = {
+        track_id: "track-2",
+        queue: ["track-1", "track-2"],
+        position: 6,
+        duration: 12,
+        playing,
+      };
+    }, playing);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Play on server" })).toHaveAttribute(
+      "aria-pressed",
+      String(playing),
+    );
+    if (playing) {
+      await expect(
+        page.locator("footer").getByTitle("Show currently playing track").first(),
+      ).toHaveText("Nebula Drift");
+      await expect(page.getByRole("slider", { name: "Playback position" })).toHaveValue("6");
+    }
+    expect(await page.evaluate(() => globalThis.__IROH_FM_E2E_SERVER_PLAYER__)).toMatchObject({
+      queue: ["track-1", "track-2"],
+      position: 6,
+      playing,
+    });
+  });
+}
+
 test("hands playback to the server speakers and back without sharing device volume", async ({
   page,
 }) => {

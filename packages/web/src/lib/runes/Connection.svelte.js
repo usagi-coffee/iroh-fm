@@ -294,7 +294,7 @@ export class Connection {
     const forceTicket = Boolean(this.ticket.trim());
     if (!this.canConnect(forceTicket)) return;
     this.autoConnectAttempted = true;
-    await this.connect(forceTicket);
+    if (await this.connect(forceTicket)) await this.app.player.toggleRemote({ startup: true });
   }
 
   /** @param {boolean} [forceTicket] */
