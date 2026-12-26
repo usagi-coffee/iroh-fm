@@ -208,7 +208,7 @@ async fn named_server_output_uses_only_the_chosen_pcm() {
     let music = MusicDir::new();
     // A one-frame, 8 kHz, mono PCM WAV is enough to open the server's output.
     std::fs::write(music.0.join("tone.wav"), b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\x40").unwrap();
-    let captured = music.0.join("output.raw");
+    let captured = music.0.join("output.wav");
     let config = music.0.join("alsa.conf");
     // Only the child sees these outputs. The default discards samples; the
     // named output writes them to a file instead of any physical speakers.
@@ -224,7 +224,7 @@ async fn named_server_output_uses_only_the_chosen_pcm() {
             type file
             slave.pcm "null"
             file "{}"
-            format "raw"
+            format "wav"
             hint {{ show on description "Studio Speakers" }}
         }}
     "#,
@@ -283,6 +283,14 @@ async fn named_server_output_uses_only_the_chosen_pcm() {
                     BackendRequest::RemotePlayback(RemotePlaybackCommand::Stop),
                 )
                 .await;
+                let mut header = [0; 36];
+                std::io::Read::read_exact(&mut std::fs::File::open(&captured).unwrap(), &mut header).unwrap();
+                assert_eq!(u16::from_le_bytes(header[20..22].try_into().unwrap()), 1);
+                assert_eq!(u16::from_le_bytes(header[34..36].try_into().unwrap()), 32);
+                assert_eq!(u32::from_le_bytes(header[24..28].try_into().unwrap()), 48_000);
+                // Each stereo S32 write is one 50 ms ALSA period after the WAV header.
+                let bytes = std::fs::metadata(&captured).unwrap().len() - 44;
+                assert_eq!(bytes % (2400 * 2 * 4), 0);
                 std::fs::remove_file(&captured).unwrap();
             }
         })

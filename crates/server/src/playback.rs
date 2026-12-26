@@ -49,7 +49,23 @@ impl RemoteOutput {
                     });
                 (sink, "default")
             }
-            Self::Named(name) => (open_device(named_output(name)?), name.as_str()),
+            Self::Named(name) => {
+                let device = named_output(name)?;
+                #[cfg(target_os = "linux")]
+                let sink = DeviceSinkBuilder::default()
+                    .with_device(device.clone())
+                    .with_channels(2.try_into().unwrap())
+                    .with_sample_format(cpal::SampleFormat::I32)
+                    .with_sample_rate(48_000.try_into().unwrap())
+                    // CPAL uses two ALSA periods, each 50 ms at 48 kHz.
+                    .with_buffer_size(cpal::BufferSize::Fixed(2400))
+                    .with_error_callback(callback.clone())
+                    .open_stream()
+                    .or_else(|_| open_device(device));
+                #[cfg(not(target_os = "linux"))]
+                let sink = open_device(device);
+                (sink, name.as_str())
+            }
         };
         let mut sink = sink.map_err(|error| {
             Error::InvalidRequest(format!(
