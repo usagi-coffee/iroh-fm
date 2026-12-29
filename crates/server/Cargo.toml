@@ -9,7 +9,7 @@ iroh = { workspace = true, features = ["default"] }
 iroh-mdns-address-lookup.workspace = true
 iroh-tickets.workspace = true
 lofty.workspace = true
-lindera = { version = "=7.4.2", default-features = false, features = ["embed-ipadic"] }
+lindera = { version = "=7.4.3", default-features = false, features = ["embed-ipadic"] }
 fst = "0.4.7"
 md5.workspace = true
 notify.workspace = true
