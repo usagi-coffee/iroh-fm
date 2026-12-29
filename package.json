@@ -11,23 +11,17 @@
     "build": "bun run --cwd packages/web build",
     "check": "bun run --cwd packages/web check",
     "test:e2e": "bun run --cwd packages/web test:e2e",
-    "format": "oxfmt .;cargo fmt",
-    "lint": "oxlint .; cargo clippy"
+    "format": "bun fmt . && cargo fmt",
+    "lint": "bun lint --no-script . && cargo clippy"
   },
   "devDependencies": {
-    "@types/bun": "catalog:",
-    "oxfmt": "catalog:",
-    "oxlint": "catalog:",
-    "prettier-plugin-svelte": "catalog:"
+    "@types/bun": "catalog:"
   },
   "peerDependencies": {
     "typescript": "^7.1.2"
   },
   "catalog": {
     "@types/bun": "1.4.5",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "prettier-plugin-svelte": "^4.2.0",
     "typescript": "^7.1.2"
   },
   "catalogs": {
