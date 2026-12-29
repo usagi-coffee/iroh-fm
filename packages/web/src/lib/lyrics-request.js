@@ -37,8 +37,7 @@ export function requestLyrics(client, trackId, update) {
       )
         throw new Error("Unsupported lyrics response");
       const annotationPending =
-        result.status === "Available" &&
-        Number(result.retry_after_seconds) > 0;
+        result.status === "Available" && Number(result.retry_after_seconds) > 0;
       if (result.status === "Available") available = result;
       const retryable =
         result.status === "Pending" || result.status === "Unavailable" || annotationPending;

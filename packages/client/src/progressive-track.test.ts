@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
 import { MusicClient } from "./index.js";
+
+import { afterEach, describe, expect, test } from "bun:test";
 
 class FakeSourceBuffer extends EventTarget {
   buffered = { length: 0 };
@@ -122,7 +123,10 @@ describe("progressive track transfers", () => {
     const f = await fixture({ chunks: [new Uint8Array([1, 2, 3])] });
     await f.source.start(f.mediaElement);
     await expect(f.source.done).rejects.toThrow("incomplete");
-    expect(f.progress).toEqual([[0, 8], [3, 8]]);
+    expect(f.progress).toEqual([
+      [0, 8],
+      [3, 8],
+    ]);
     expectFailed(f);
   });
 

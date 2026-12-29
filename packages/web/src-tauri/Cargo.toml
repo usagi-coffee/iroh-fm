@@ -29,8 +29,12 @@ tokio.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 mpris-server = { version = "0.11", features = ["tokio"] }
-tauri-runtime-qt = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support", features = ["devtools"] }
+tauri-runtime-qt = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support", features = [
+  "devtools",
+] }
 tempfile = "3"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-tauri-runtime-cef = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support", features = ["devtools"] }
+tauri-runtime-cef = { git = "https://github.com/KRTirtho/tauri", branch = "qt-support", features = [
+  "devtools",
+] }

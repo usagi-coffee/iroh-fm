@@ -342,7 +342,9 @@
   {@attach globalTrackKeybinds}
   class="bg-base flex h-full min-h-0 w-full flex-col"
 >
-  <div class="track-filter border-surface0 bg-mantle flex h-10 shrink-0 items-center gap-3 border-b pl-3">
+  <div
+    class="track-filter border-surface0 bg-mantle flex h-10 shrink-0 items-center gap-3 border-b pl-3"
+  >
     <SearchIcon class="text-sm" />
     <input
       {@attach focusRequestedFilter}

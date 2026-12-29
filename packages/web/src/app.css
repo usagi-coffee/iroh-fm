@@ -120,7 +120,12 @@
 
   header,
   footer {
-    background-image: linear-gradient(105deg, var(--color-lavender), #d9cdec 60%, var(--color-crust));
+    background-image: linear-gradient(
+      105deg,
+      var(--color-lavender),
+      #d9cdec 60%,
+      var(--color-crust)
+    );
   }
 
   header nav > :is(a, button) {
